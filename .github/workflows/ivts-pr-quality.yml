@@ -130,6 +130,23 @@ jobs:
           npm ci
           npm run build
           echo "IVTS_BRIDGE_VALIDATOR=$PWD/dist/validators/payload.validator.js" >> "$GITHUB_ENV"
+      - name: Install pinned Espressif clang-format
+        if: matrix.project == 'esp-idf'
+        env:
+          ESP_CLANG_RELEASE: esp-21.1.3_20260408
+          # linux-amd64 checksum from ESP-IDF v6.1 tools/tools.json.
+          ESP_CLANG_SHA256: 6e62bf1973b57b5388aad281ce1463e953e70b3d8df74ef4668c70f31fbeda63
+        run: |
+          archive="$RUNNER_TEMP/esp-clang.tar.xz"
+          tool_dir="$RUNNER_TEMP/ivts-format"
+          curl --fail --location --retry 3 \
+            "https://github.com/espressif/llvm-project/releases/download/$ESP_CLANG_RELEASE/clang-$ESP_CLANG_RELEASE-x86_64-linux-gnu.tar.xz" \
+            --output "$archive"
+          echo "$ESP_CLANG_SHA256  $archive" | sha256sum --check --strict
+          mkdir -p "$tool_dir"
+          tar -xJf "$archive" -C "$tool_dir" esp-clang/bin/clang-format
+          echo "IVTS_CLANG_FORMAT=$tool_dir/esp-clang/bin/clang-format" >> "$GITHUB_ENV"
+          echo "IVTS_REQUIRE_FORMAT=1" >> "$GITHUB_ENV"
       - name: Host regression tests
         working-directory: iot-vehicle-tracking-system-firmware/${{ matrix.project }}
         run: |
