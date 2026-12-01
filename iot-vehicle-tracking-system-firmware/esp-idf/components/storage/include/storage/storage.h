@@ -13,20 +13,23 @@
 #include "storage/sd_log.h"
 
 /** @brief Startup settings copied by value. The sink context must outlive storage use. */
-typedef struct {
-    ivts_sink_t sink;                   /**< Sink for storage results, queue readiness and NVS configuration errors. */
-    bool        sd_enabled;             /**< False disables the SD log and offline queue. */
-    int         pin_clk, /**< Clock GPIO. */ pin_cmd, /**< Command GPIO.
-     */ pin_d0, /**< Data 0 GPIO. */ pin_d1, /**< Data 1 GPIO.
-     */ pin_d2, /**< Data 2 GPIO. */ pin_d3; /**< Data 3 GPIO. */
-    int         pin_cd;                 /**< Card-detect GPIO, or -1 when absent. */
-    uint32_t    log_file_max_bytes;     /**< Rotate before an append would exceed this many bytes. */
-    uint32_t    log_quota_bytes;        /**< Log quota in bytes, checked during rotation. */
-    uint32_t    queue_segment_bytes;    /**< Segment byte limit, at least one maximum-size framed record. */
-    uint16_t    queue_max_segments;     /**< Limit on the segment ID span, at least two. */
-    uint8_t     task_prio;              /**< FreeRTOS priority for the storage task. */
-    uint32_t    task_stack;             /**< Storage task stack size in bytes. */
-    uint8_t     req_queue_len;          /**< Request queue capacity in items. Supply a positive value. */
+typedef struct
+{
+    ivts_sink_t sink; /**< Sink for storage results, queue readiness and NVS configuration errors. */
+    bool sd_enabled; /**< False disables the SD log and offline queue. */
+    int pin_clk, /**< Clock GPIO. */ pin_cmd, /**< Command GPIO.
+     */
+        pin_d0, /**< Data 0 GPIO. */ pin_d1, /**< Data 1 GPIO.
+     */
+        pin_d2, /**< Data 2 GPIO. */ pin_d3; /**< Data 3 GPIO. */
+    int pin_cd; /**< Card-detect GPIO, or -1 when absent. */
+    uint32_t log_file_max_bytes; /**< Rotate before an append would exceed this many bytes. */
+    uint32_t log_quota_bytes; /**< Log quota in bytes, checked during rotation. */
+    uint32_t queue_segment_bytes; /**< Segment byte limit, at least one maximum-size framed record. */
+    uint16_t queue_max_segments; /**< Limit on the segment ID span, at least two. */
+    uint8_t task_prio; /**< FreeRTOS priority for the storage task. */
+    uint32_t task_stack; /**< Storage task stack size in bytes. */
+    uint8_t req_queue_len; /**< Request queue capacity in items. Supply a positive value. */
 } storage_cfg_t;
 
 /**

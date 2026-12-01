@@ -9,9 +9,9 @@
 #include "storage/storage.h"
 #include "esp_err.h"
 
-#define STORAGE_TAG "storage"   /**< UART log tag for NVS, SD and offline queue operations. */
+#define STORAGE_TAG "storage" /**< UART log tag for NVS, SD and offline queue operations. */
 #ifndef SD_MOUNT
-#define SD_MOUNT "/sd"   /**< Default VFS mount path for the SD card. */
+#define SD_MOUNT "/sd" /**< Default VFS mount path for the SD card. */
 #endif
 
 /**

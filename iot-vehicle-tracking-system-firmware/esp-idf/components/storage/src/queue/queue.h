@@ -53,18 +53,24 @@ ivts_err_t storage_queue_do_peek(void);
 /**
  * @brief Apply a matching pop to the component-owned queue.
  * @param token Peek token from the app.
+ * @param count Number of leading frames to remove.
  * @retval IVTS_OK The slot is consumed and the cursor advances in RAM.
  * @retval IVTS_ERR_INVALID_ARG The slot mutex is absent.
  * @retval IVTS_ERR_INVALID_STATE The queue is closed.
  * @retval IVTS_ERR_NOT_FOUND The token is stale or the slot is empty.
  * @note Context: Storage task. May lock the slot and checkpoint on SD with no fixed timeout.
  */
-ivts_err_t storage_queue_do_pop(uint32_t token);
+ivts_err_t storage_queue_do_pop(uint32_t token, size_t count);
 
-#define FRAME_OVERHEAD 6u   /**< Six frame bytes for magic, length and CRC32. */
+#define FRAME_OVERHEAD 6u /**< Six frame bytes for magic, length and CRC32. */
 
 /** @brief End and error results from reading or validating a frame. */
-enum { FRAME_END = 0, /**< EOF. */ FRAME_CORRUPT = -1, /**< Corrupt frame. */ FRAME_IO = -2 /**< I/O error. */ };
+enum
+{
+    FRAME_END = 0, /**< EOF. */
+    FRAME_CORRUPT = -1, /**< Corrupt frame. */
+    FRAME_IO = -2 /**< I/O error. */
+};
 
 /* The frame is A5, payload length, payload, then little-endian CRC32.
  * The checksum covers the length byte and payload.
@@ -97,20 +103,23 @@ size_t storage_queue_frame_encode(uint8_t *frame, const uint8_t *record, size_t 
  */
 int storage_queue_frame_decode(const uint8_t *frame, size_t size, uint8_t *payload, size_t *len);
 
-#define Q_DIR SD_MOUNT "/q"   /**< Directory for offline queue segments and cursor checkpoints. */
-#define MAX_SEGMENT_ID 9999999u   /**< Highest ID representable in the seven-digit segment filename. */
+#define Q_DIR SD_MOUNT "/q" /**< Directory for offline queue segments and cursor checkpoints. */
+#define MAX_SEGMENT_ID 9999999u /**< Highest ID representable in the seven-digit segment filename. */
 
 /** @brief Segment and cursor state owned by startup during recovery and by the storage task afterward. */
-typedef struct {
-    uint32_t head;   /**< Lowest segment ID tracked by the queue. */
-    uint32_t tail;   /**< Segment ID used for appends. */
-    uint32_t tail_size;   /**< Known complete frame bytes in the tail. */
-    uint32_t read_segment;   /**< Segment ID at the read cursor. */
-    uint32_t read_offset;   /**< Byte offset of the next unread frame. */
-    uint32_t checkpoint_sequence;   /**< Last loaded or synced slot sequence, zero for initial or legacy recovery. */
-    uint32_t pops_since_checkpoint;   /**< Accepted pops since a checkpoint was synced and closed successfully. */
-    bool is_open;   /**< Recovery completes and file operations can proceed. */
-    bool tail_needs_repair;   /**< An incomplete append needs truncation before another write. */
+typedef struct
+{
+    uint32_t head; /**< Lowest segment ID tracked by the queue. */
+    uint32_t tail; /**< Segment ID used for appends. */
+    uint32_t tail_size; /**< Known complete frame bytes in the tail. */
+    uint32_t read_segment; /**< Segment ID at the read cursor. */
+    uint32_t read_offset; /**< Byte offset of the next unread frame. */
+    uint32_t checkpoint_sequence; /**< Last loaded or synced slot sequence, zero for initial or legacy recovery. */
+    uint32_t pops_since_checkpoint; /**< Accepted pops since a checkpoint was synced and closed successfully. */
+    uint32_t recovered_boot_id; /**< Newest boot ID found during startup scans. */
+    bool has_recovered_boot_id; /**< The recovered boot ID is present, including when it wraps to zero. */
+    bool is_open; /**< Recovery completes and file operations can proceed. */
+    bool tail_needs_repair; /**< An incomplete append needs truncation before another write. */
 } storage_queue_state_t;
 
 /**
@@ -136,7 +145,7 @@ esp_err_t storage_queue_open_state(storage_queue_state_t *queue);
  */
 ivts_err_t storage_queue_push_record(storage_queue_state_t *queue, const uint8_t *record, size_t len);
 /**
- * @brief Read the next frame and publish a newly filled slot.
+ * @brief Read a prefix of consecutive frames and publish a newly filled slot.
  * @param[in,out] queue Borrowed state. May advance past exhausted, missing or corrupt older segments.
  * @retval IVTS_OK A frame is cached, the slot is occupied or there is nothing readable.
  * @retval IVTS_ERR_INVALID_STATE The queue is closed.
@@ -148,6 +157,7 @@ ivts_err_t storage_queue_peek_record(storage_queue_state_t *queue);
  * @brief Consume the slot and advance the cursor on a matching token.
  * @param[in,out] queue Borrowed state. Cursor fields are unchanged on a token mismatch.
  * @param token Peek token to match.
+ * @param count Number of leading frames to remove.
  * @retval IVTS_OK A matching slot is consumed. A checkpoint is attempted after at least 16 pops
  *       since the last save or when the unread count reaches zero.
  * @retval IVTS_ERR_INVALID_ARG The slot mutex is absent.
@@ -155,7 +165,7 @@ ivts_err_t storage_queue_peek_record(storage_queue_state_t *queue);
  * @retval IVTS_ERR_NOT_FOUND No matching slot.
  * @note Context: Storage task. May lock the slot and write a checkpoint with no fixed timeout.
  */
-ivts_err_t storage_queue_pop_record(storage_queue_state_t *queue, uint32_t token);
+ivts_err_t storage_queue_pop_record(storage_queue_state_t *queue, uint32_t token, size_t count);
 
 /**
  * @brief Format the path for a numbered segment.
@@ -253,7 +263,7 @@ void storage_queue_slot_set_count(uint32_t count);
 void storage_queue_slot_reset(uint32_t count);
 /**
  * @brief Adjust shared slot state after old segment removal.
- * @param segment Removed segment ID. A slot whose next cursor names this segment is cleared.
+ * @param segment Removed segment ID. A cache starting in this segment is cleared.
  * @param lost Number of lost records subtracted from the count, floored at zero.
  * @note Context: Storage task. Waits on the slot mutex without a fixed timeout.
  */
@@ -264,30 +274,14 @@ void storage_queue_slot_evict(uint32_t segment, uint32_t lost);
  */
 void storage_queue_slot_note_push(void);
 /**
- * @brief Check for unread records and an empty cache.
- * @param[out] count Non-null destination for the unread count, written for either outcome.
- * @retval true The slot is empty and the unread count is positive.
- * @retval false The slot is full or no unread records are counted.
- * @note Context: Storage task. Waits on the slot mutex without a fixed timeout.
- */
-bool storage_queue_slot_can_peek(uint32_t *count);
-/**
- * @brief Copy a record into the peek slot and assign a nonzero token.
- * @param data Borrowed encoded bytes.
- * @param len Payload byte count, from one through IVTS_RECORD_MAX_SIZE.
- * @param next_segment Segment ID to use after a matching pop.
- * @param next_offset Byte offset to use after a matching pop.
- * @note Context: Storage task. Waits on the slot mutex without a fixed timeout.
- */
-void storage_queue_slot_fill(const uint8_t *data, size_t len, uint32_t next_segment, uint32_t next_offset);
-/**
- * @brief Consume the cached record if the requested token matches.
+ * @brief Consume a prefix if the requested token and count match.
  * @param token Peek token to compare.
+ * @param count Number of leading frames to consume.
  * @param[out] segment Non-null destination for the next cursor's segment ID.
  * @param[out] offset Non-null destination for the next cursor's byte offset.
- * @retval true The outputs are written, the slot is cleared and the pending count decreases if positive.
+ * @retval true The outputs are written, the slot is cleared and the pending count decreases by the number consumed.
  * @retval false No match. Slot, count and outputs stay unchanged.
  * @note Context: Storage task after the caller checks that the queue and slot mutex are ready.
  *       Waits on the slot mutex without a fixed timeout.
  */
-bool storage_queue_slot_consume(uint32_t token, uint32_t *segment, uint32_t *offset);
+bool storage_queue_slot_consume(uint32_t token, size_t count, uint32_t *segment, uint32_t *offset);

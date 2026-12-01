@@ -12,7 +12,7 @@
 #include "ivts_core/base/err.h"
 #include "ivts_core/model/config.h"
 
-#define STORAGE_RECORD_PAYLOAD_MAX 1537u   /**< Maximum payload bytes per NVS record, excluding its envelope. */
+#define STORAGE_RECORD_PAYLOAD_MAX 1537u /**< Maximum payload bytes per NVS record, excluding its envelope. */
 
 /**
  * @brief Copy a versioned NVS payload after validating its envelope.
@@ -55,6 +55,8 @@ ivts_err_t storage_record_save(const char *key, uint16_t version, const void *bu
  * Other load failures also attempt to emit IVTS_EV_CONFIG_CORRUPT.
  *
  * @param[out] out Non-null configuration destination. Written with the stored bytes or defaults.
+ * @param confirmed_v2_device_id Optional deployment-confirmed device ID for an ambiguous v2 1 s interval.
+ *        NULL or empty preserves the stored interval.
  * @retval IVTS_OK The configuration envelope is valid and its payload is copied.
  * @retval IVTS_ERR_INVALID_ARG The output is missing.
  * @retval IVTS_ERR_NOT_FOUND No stored configuration.
@@ -63,7 +65,7 @@ ivts_err_t storage_record_save(const char *key, uint16_t version, const void *bu
  * @retval IVTS_ERR_IO Another NVS operation failed.
  * @note Context: App startup after NVS initialization. Synchronous flash access with no explicit timeout.
  */
-ivts_err_t storage_config_load(ivts_config_t *out);
+ivts_err_t storage_config_load(ivts_config_t *out, const char *confirmed_v2_device_id);
 
 /**
  * @brief Validate and commit the configuration as one versioned NVS blob.
@@ -97,3 +99,23 @@ ivts_err_t storage_config_save(const ivts_config_t *cfg);
  * @warning Serialize callers of this read-modify-write operation.
  */
 ivts_err_t storage_boot_id_next(uint32_t *out);
+
+/**
+ * @brief Read the last stored boot counter without incrementing it.
+ * @param[out] out Caller-owned destination, written only on success.
+ * @note Context: App startup. Synchronous NVS access with no explicit timeout.
+ * @retval IVTS_OK Counter read and copied.
+ * @retval IVTS_ERR_NOT_FOUND Namespace or counter absent.
+ * @retval IVTS_ERR_INVALID_ARG The destination is NULL.
+ * @return Otherwise, the translated NVS read or open error.
+ */
+ivts_err_t storage_boot_id_load(uint32_t *out);
+
+/**
+ * @brief Commit a boot ID recovered from durable records ahead of the counter.
+ * @param boot_id Boot ID allocated by the app for this boot.
+ * @note Context: App startup, serialized with counter allocation. Synchronous NVS access with no explicit timeout.
+ * @retval IVTS_OK Counter written and committed.
+ * @return Otherwise, the translated NVS open, write or commit error.
+ */
+ivts_err_t storage_boot_id_save(uint32_t boot_id);

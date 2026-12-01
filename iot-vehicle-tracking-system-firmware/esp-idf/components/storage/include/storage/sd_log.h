@@ -8,7 +8,7 @@
 #pragma once
 #include "ivts_core/base/err.h"
 
-#define STORAGE_LOG_LINE_MAX 160u   /**< Maximum copied log payload in bytes, before the newline added on disk. */
+#define STORAGE_LOG_LINE_MAX 160u /**< Maximum copied log payload in bytes, before the newline added on disk. */
 
 /**
  * @brief Queue a copy of a log line for SD append.
