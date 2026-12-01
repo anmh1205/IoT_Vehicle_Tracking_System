@@ -16,9 +16,10 @@
 #include "ivts_core/base/err.h"
 #include "ivts_core/event/event.h"
 
-#define MODEM_CLIENT_ID_MAX 23u      /**< MQTT client ID limit in bytes. AT+CMQTTACCQ accepts 1 through 23 bytes. */
-#define MODEM_CMD_MAX       1024u    /**< Maximum inbound cloud command payload in bytes. */
-#define MODEM_PAYLOAD_MAX   2048u    /**< Maximum outbound MQTT payload in bytes. */
+#define MODEM_CLIENT_ID_MAX 23u /**< MQTT client ID limit in bytes. AT+CMQTTACCQ accepts 1 through 23 bytes. */
+#define MODEM_CMD_MAX 1024u /**< Maximum inbound cloud command payload in bytes. */
+#define MODEM_PAYLOAD_MAX 2048u /**< Maximum ordinary outbound MQTT payload in bytes. */
+#define MODEM_REPLAY_PAYLOAD_MAX 8192u /**< Maximum RAW batch payload in bytes. CMQTTPAYLOAD allows 10240. */
 
 /**
  * @brief Caller-owned configuration copied by modem_init() and read by the modem task.
@@ -26,27 +27,30 @@
  * The caller may reuse the source object after initialization. Callback targets and the sink context
  * stay valid for the modem task lifetime.
  */
-typedef struct {
-    ivts_sink_t sink;                /**< Required sink for link, MQTT ACK, command and GNSS events. */
-    bool     (*time_get)(uint64_t *unix_ms);  /**< Optional modem-task callback that writes Unix ms on success. */
-    int      uart_num;               /**< ESP32-S3 UART number wired to the SIM7600. */
-    int      pin_tx, pin_rx;         /**< ESP32-S3 UART transmit and receive GPIO numbers, respectively. */
-    int      pin_pwrkey;             /**< GPIO wired to the module's PWRKEY control. */
-    int      pin_reset;              /**< GPIO wired to RESET. The driver leaves it unused. */
-    bool     pwrkey_inverted;        /**< True if the PCB inverts PWRKEY, so a high GPIO level asserts the signal. */
-    uint32_t baud;                   /**< UART baud rate in bits per second. */
-    char     apn[64];                /**< NUL-terminated cellular carrier APN. */
-    char     mqtt_host[64];          /**< NUL-terminated MQTT broker host. */
-    uint16_t mqtt_port;              /**< Broker TCP port for plaintext MQTT. TLS uses port 8883. */
-    bool     use_tls;                /**< Client TLS policy, supplied by app wiring. */
-    bool     command_subscribe_enabled;  /**< Enable subscription and admission of commands to the FIFO. */
-    char     client_id[MODEM_CLIENT_ID_MAX + 1u];  /**< NUL-terminated MQTT client ID of 1 to 23 bytes. */
-    char     mqtt_user[32];          /**< NUL-terminated MQTT username. Empty omits credentials from the command. */
-    char     mqtt_pass[64];          /**< NUL-terminated MQTT password used with a nonempty username. */
-    char     device_id[32];          /**< NUL-terminated device identifier for v1/<device_id>/ topic names. */
-    uint16_t gnss_period_s;          /**< GNSS polling interval in seconds. Zero makes each eligible loop due. */
-    uint8_t  task_prio;              /**< FreeRTOS priority for the modem task. */
-    uint32_t task_stack;             /**< Modem task stack size in bytes. */
+typedef struct
+{
+    ivts_sink_t sink; /**< Required sink for link, MQTT ACK, command and GNSS events. */
+    bool (*time_get)(uint64_t *unix_ms); /**< Optional modem-task callback that writes Unix ms on success. */
+    int uart_num; /**< ESP32-S3 UART number wired to the SIM7600. */
+    int pin_tx, pin_rx; /**< ESP32-S3 UART transmit and receive GPIO numbers, respectively. */
+    int pin_pwrkey; /**< GPIO wired to the module's PWRKEY control. */
+    int pin_reset; /**< GPIO wired to RESET. The driver leaves it unused. */
+    bool pwrkey_inverted; /**< True if the PCB inverts PWRKEY, so a high GPIO level asserts the signal. */
+    uint32_t baud; /**< UART baud rate in bits per second. */
+    char apn[64]; /**< NUL-terminated cellular carrier APN. */
+    char mqtt_host[64]; /**< NUL-terminated MQTT broker host. */
+    uint16_t mqtt_port; /**< Broker TCP port for plaintext MQTT. TLS uses port 8883. */
+    bool use_tls; /**< Client TLS policy, supplied by app wiring. */
+    bool command_subscribe_enabled; /**< Enable subscription and admission of commands to the FIFO. */
+    char client_id[MODEM_CLIENT_ID_MAX + 1u]; /**< NUL-terminated MQTT client ID of 1 to 23 bytes. */
+    char mqtt_user[32]; /**< NUL-terminated MQTT username. Empty omits credentials from the command. */
+    char mqtt_pass[64]; /**< NUL-terminated MQTT password used with a nonempty username. */
+    char device_id[32]; /**< NUL-terminated device identifier for v1/<device_id>/ topic names. */
+    /** Slow GNSS polling interval in seconds; zero selects 1000 ms.
+     * modem_set_gnss_period() can request a faster driving interval, subject to modem limits. */
+    uint16_t gnss_period_s;
+    uint8_t task_prio; /**< FreeRTOS priority for the modem task. */
+    uint32_t task_stack; /**< Modem task stack size in bytes. */
 } modem_cfg_t;
 
 /**
@@ -83,9 +87,16 @@ ivts_err_t modem_init(const modem_cfg_t *cfg);
  */
 ivts_err_t modem_set_link(bool on);
 /**
+ * @brief Queue the common link-down path with an optional RF-off retention request.
+ * @param retain_power True allows a stopped GNSS and CFUN=4 instead of a PWRKEY shutdown.
+ * @return Queue admission result. Observe modem_is_stopped() for completion.
+ * @note Context: App task. Non-blocking. The modem task owns UART and falls back to power-off on failure.
+ */
+ivts_err_t modem_request_sleep(bool retain_power);
+/**
  * @brief Read whether the modem is stopped and no start is pending.
  *
- * After link-down, stopped means the logical link is off and the power-down pulse has been issued.
+ * After link-down the module has acknowledged RF-off or the power-down pulse has been issued.
  * The SIM7600 may still be completing shutdown for about 26 s (Hardware Design Table 9).
  * modem_power_restart_is_blocked() defers restart during that window.
  *
@@ -114,16 +125,25 @@ ivts_link_t modem_link_state(void);
  * @note Context: App task. Blocking: Non-blocking queue send.
  */
 ivts_err_t modem_set_gnss(bool on);
+/**
+ * @brief Copy the current driving GNSS poll demand to the modem task.
+ * @param driving_period_ms Requested period in milliseconds, or zero for the configured slow rate.
+ * @return Queue admission result.
+ * @note Context: App task. Non-blocking. The modem task applies the supported rate and owns deadlines.
+ */
+ivts_err_t modem_set_gnss_period(uint32_t driving_period_ms);
 /** @} */
 
 /** @brief Identify a publish topic under v1/<device_id>/. */
-typedef enum {
-    MODEM_TOPIC_RAWDATA = 0,  /**< Raw telemetry on rawdata. */
-    MODEM_TOPIC_STATUS,       /**< Device status on status. */
-    MODEM_TOPIC_EVENTS,       /**< Device events on events. */
-    MODEM_TOPIC_FIRMWARE,     /**< Firmware update reports on firmware. */
-    MODEM_TOPIC_CMD_ACK,      /**< Application command acknowledgements on commands/ack. */
-    MODEM_TOPIC_COUNT        /**< Number of publish topics and exclusive upper bound for topic IDs. */
+typedef enum
+{
+    MODEM_TOPIC_RAWDATA = 0, /**< Raw telemetry on rawdata. */
+    MODEM_TOPIC_STATUS, /**< Device status on status. */
+    MODEM_TOPIC_EVENTS, /**< Device events on events. */
+    MODEM_TOPIC_FIRMWARE, /**< Firmware update reports on firmware. */
+    MODEM_TOPIC_CMD_ACK, /**< Application command acknowledgements on commands/ack. */
+    MODEM_TOPIC_RAWDATA_BATCH, /**< Offline RAW replay on rawdata/batch. */
+    MODEM_TOPIC_COUNT /**< Number of publish topics and exclusive upper bound for topic IDs. */
 } modem_topic_t;
 
 /**
@@ -132,9 +152,9 @@ typedef enum {
  * Acceptance invalidates the previous result. The modem task reports completion through IVTS_EV_MQTT_ACK.
  * If it services the slot without a broker session, it completes the slot with a failed result.
  *
- * @param topic Publish topic from MODEM_TOPIC_RAWDATA through MODEM_TOPIC_CMD_ACK.
+ * @param topic Publish topic from MODEM_TOPIC_RAWDATA through MODEM_TOPIC_RAWDATA_BATCH.
  * @param payload Required buffer of at least @p len bytes. The modem copies the bytes before returning.
- * @param len Payload length in bytes, from 1 through MODEM_PAYLOAD_MAX.
+ * @param len Payload length in bytes, from 1 through MODEM_PAYLOAD_MAX, or MODEM_REPLAY_PAYLOAD_MAX for RAW batches.
  * @param tx_id Caller-selected transaction ID echoed in the result and ACK event.
  * @retval IVTS_OK The slot accepts the message.
  * @retval IVTS_ERR_FULL An earlier publish still owns the slot.

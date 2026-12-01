@@ -21,22 +21,24 @@
  * The link service decides when to retry.
  *
  * @param step One of the MQTT_START, MQTT_ACQ, MQTT_CONN or MQTT_SUB link steps.
+ * @param retry_stale True allows one immediate START retry after clearing error 23.
  * @retval true The step succeeds or command subscription is disabled at the subscription step.
  * @retval false The step fails or the step is outside MQTT setup.
  * @note Context: Modem task. Blocking: Per-command AT waits. The connect result has a 35 s deadline.
- *       Start and cleanup use up to 25 s of nominal AT deadlines. Client acquisition can use up to
+ *       Start, cleanup and a retry use up to 37 s of nominal AT deadlines. Client acquisition can use up to
  *       31 s of nominal AT deadlines with TLS, plus any clock callback wait. Subscription uses 15 s when enabled.
  */
-bool modem_mqtt_step(modem_link_step_t step);
+bool modem_mqtt_step(modem_link_step_t step, bool retry_stale);
 /**
  * @brief Attempt to disconnect the broker client.
  *
  * The function only sends a disconnect once the link is at the MQTT connect step or later.
  * The AT result is discarded.
  *
- * @note Context: Modem task during link shutdown. Blocking: Uses a 5 s AT deadline when it sends the command.
+ * @param timeout_ms Nominal AT deadline in milliseconds.
+ * @note Context: Modem task during link shutdown. Blocking: Uses @p timeout_ms when it sends the command.
  */
-void modem_mqtt_disconnect(void);
+void modem_mqtt_disconnect(uint32_t timeout_ms);
 /**
  * @brief Format the MQTT connect command in a caller buffer.
  *

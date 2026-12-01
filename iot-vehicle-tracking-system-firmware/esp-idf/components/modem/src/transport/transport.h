@@ -26,11 +26,27 @@ esp_err_t modem_power_gpio_init(const modem_cfg_t *cfg);
  */
 esp_err_t modem_pm_lock_create(void);
 /**
- * @brief Clear the initial PWRKEY restart guard.
+ * @brief Restore validated RTC power knowledge on warm resets and rearm any interrupted shutdown guard.
  *
  * @note Context: Modem startup before the task runs. Blocking: Non-blocking.
  */
 void modem_power_init(void);
+
+/** @brief External modem lifecycle retained across supported ESP-only resets. */
+typedef enum
+{
+    MODEM_POWER_UNKNOWN, /**< No reliable knowledge after power loss or an invalid RTC record. */
+    MODEM_POWER_ON, /**< Powered, with RF state requiring discovery after an ESP reset. */
+    MODEM_POWER_RF_OFF, /**< Powered with acknowledged CFUN=4. */
+    MODEM_POWER_SHUTDOWN, /**< Shutdown confirmed by guarded, silent AT probes. */
+    MODEM_POWER_SHUTDOWN_PENDING, /**< Shutdown requested; the pulse or module shutdown may be incomplete. */
+    MODEM_POWER_STARTUP_PENDING /**< Startup requested; the pulse or AT synchronization may be incomplete. */
+} modem_power_state_t;
+
+/** @brief Read validated power knowledge. Modem startup/task only; non-blocking. */
+modem_power_state_t modem_power_state(void);
+/** @brief Record external power knowledge in RTC memory. Modem task only; non-blocking. */
+void modem_power_set_state(modem_power_state_t state);
 
 /**
  * @brief Change the modem's no-light-sleep lock request.
@@ -51,7 +67,8 @@ void modem_power_pulse(uint32_t duration_ms);
 /**
  * @brief Begin shutdown if the restart guard permits another PWRKEY pulse.
  *
- * After the 3 s pulse, a 30 s guard allows for shutdown before another start attempt.
+ * Persist pending shutdown before the 3 s pulse. A 30 s guard then allows for shutdown
+ * before the link service probes for confirmation or considers another start attempt.
  *
  * @retval true The shutdown pulse finishes and the guard is armed.
  * @retval false The existing guard suppresses the pulse.

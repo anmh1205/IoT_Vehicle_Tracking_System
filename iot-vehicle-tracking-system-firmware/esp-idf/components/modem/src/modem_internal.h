@@ -17,7 +17,7 @@
 #include "ivts_core/base/err.h"
 
 #define MODEM_TAG "modem" /**< Log tag for modem service and lifecycle events. */
-#define AT_TAG    "at" /**< Separate command and URC trace tag that can be enabled independently. */
+#define AT_TAG "at" /**< Separate command and URC trace tag that can be enabled independently. */
 
 /**
  * @brief Borrow the modem configuration snapshot.
@@ -48,6 +48,14 @@ const char *modem_command_topic(void);
  * @note Context: Modem task. Blocking: Non-blocking.
  */
 uint64_t modem_now(void);
+/**
+ * @brief Seed the SIM7600 module clock with trusted UTC from the configured source.
+ * @retval IVTS_OK The modem acknowledged the clock update.
+ * @retval IVTS_ERR_NOT_FOUND The callback has no trusted time.
+ * @retval IVTS_ERR_IO The modem rejected the update or timed out.
+ * @note Context: Modem task. Uses the callback's I/O deadline and a 2000 ms AT deadline.
+ */
+ivts_err_t modem_clock_sync(void);
 /**
  * @brief Deliver a modem event through the configured sink.
  *
@@ -83,13 +91,15 @@ void modem_set_stopped(bool stopped);
 void modem_link_start_handled(void);
 
 /** @brief Operation carried by a modem request queue entry. */
-typedef enum {
-    REQ_LINK = 0,     /**< Set link demand from the on flag. */
-    REQ_GNSS,         /**< Set GNSS demand from the on flag. */
-    REQ_PUB_KICK,     /**< Wake the modem loop after accepting an outbound payload. */
-    REQ_HTTP_OPEN,    /**< Open the HTTP byte source. */
-    REQ_HTTP_READ,    /**< Read a range from the open HTTP source. */
-    REQ_HTTP_CLOSE    /**< Close the HTTP byte source. */
+typedef enum
+{
+    REQ_LINK = 0, /**< Set link demand from the on flag. */
+    REQ_GNSS, /**< Set GNSS demand from the on flag. */
+    REQ_GNSS_PERIOD, /**< Set the requested driving GNSS period. */
+    REQ_PUB_KICK, /**< Wake the modem loop after accepting an outbound payload. */
+    REQ_HTTP_OPEN, /**< Open the HTTP byte source. */
+    REQ_HTTP_READ, /**< Read a range from the open HTTP source. */
+    REQ_HTTP_CLOSE /**< Close the HTTP byte source. */
 } modem_req_op_t;
 
 struct modem_rpc;
@@ -100,17 +110,20 @@ struct modem_rpc;
  * HTTP requests borrow caller-owned input and output buffers. The submitting
  * task waits for completion before returning and releasing that storage.
  */
-typedef struct {
-    uint8_t           op;       /**< Operation code from modem_req_op_t. */
-    bool              on;       /**< Requested state for REQ_LINK and REQ_GNSS. */
-    const char       *url;      /**< NUL-terminated REQ_HTTP_OPEN URL owned by the waiting caller. */
-    uint8_t          *buf;      /**< Borrowed REQ_HTTP_READ destination of at least len bytes. */
-    size_t            len;      /**< REQ_HTTP_READ destination capacity in bytes. */
-    uint32_t          offset;   /**< REQ_HTTP_READ offset in the content, in bytes. */
-    size_t           *got;      /**< Borrowed REQ_HTTP_READ output byte count. */
-    uint32_t         *size;     /**< Borrowed REQ_HTTP_OPEN content size output in bytes. */
-    int              *status;   /**< Borrowed REQ_HTTP_OPEN HTTP status output. */
-    struct modem_rpc *reply;    /**< Completion state owned by the waiting task. NULL for asynchronous requests. */
+typedef struct
+{
+    uint8_t op; /**< Operation code from modem_req_op_t. */
+    bool on; /**< Requested state for REQ_LINK and REQ_GNSS. */
+    bool retain_power; /**< Allow RF-only shutdown for a link-down request. */
+    uint32_t period_ms; /**< Driving polling interval for REQ_GNSS_PERIOD, or zero when parked. */
+    const char *url; /**< NUL-terminated REQ_HTTP_OPEN URL owned by the waiting caller. */
+    uint8_t *buf; /**< Borrowed REQ_HTTP_READ destination of at least len bytes. */
+    size_t len; /**< REQ_HTTP_READ destination capacity in bytes. */
+    uint32_t offset; /**< REQ_HTTP_READ offset in the content, in bytes. */
+    size_t *got; /**< Borrowed REQ_HTTP_READ output byte count. */
+    uint32_t *size; /**< Borrowed REQ_HTTP_OPEN content size output in bytes. */
+    int *status; /**< Borrowed REQ_HTTP_OPEN HTTP status output. */
+    struct modem_rpc *reply; /**< Completion state owned by the waiting task. NULL for asynchronous requests. */
 } modem_req_t;
 
 /**
@@ -210,8 +223,7 @@ void modem_cmd_store(const char *payload, size_t len);
  * @note Context: Modem task in HTTP or MQTT raw dispatch. Blocking: Non-blocking.
  * @warning Source and destination must not overlap.
  */
-static inline size_t append_bounded(void *destination, size_t capacity, size_t *used,
-                             const uint8_t *data, size_t len)
+static inline size_t append_bounded(void *destination, size_t capacity, size_t *used, const uint8_t *data, size_t len)
 {
     size_t room = capacity - *used;
     size_t copied = len < room ? len : room;
@@ -221,18 +233,19 @@ static inline size_t append_bounded(void *destination, size_t capacity, size_t *
 }
 
 /** @brief Step of the modem task's LTE and MQTT link sequence. */
-typedef enum {
-    MODEM_LINK_STEP_OFF = 0,     /**< Link work is stopped. */
-    MODEM_LINK_STEP_POWER,       /**< Check the restart guard and wake the module if needed. */
-    MODEM_LINK_STEP_SYNC,        /**< Synchronize the AT channel and disable command echo. */
-    MODEM_LINK_STEP_SIM,         /**< Check whether the SIM is ready. */
-    MODEM_LINK_STEP_REG,         /**< Wait for LTE network registration. */
-    MODEM_LINK_STEP_PDP,         /**< Open the packet-data context. */
-    MODEM_LINK_STEP_MQTT_START,  /**< Start the MQTT service. */
-    MODEM_LINK_STEP_MQTT_ACQ,    /**< Allocate the SIM7600 MQTT client. */
-    MODEM_LINK_STEP_MQTT_CONN,   /**< Connect the client to the broker. */
-    MODEM_LINK_STEP_MQTT_SUB,    /**< Subscribe to the commands topic when enabled. */
-    MODEM_LINK_STEP_UP           /**< MQTT setup is complete and publishes may proceed. */
+typedef enum
+{
+    MODEM_LINK_STEP_OFF = 0, /**< Link work is stopped. */
+    MODEM_LINK_STEP_POWER, /**< Check the restart guard and wake the module if needed. */
+    MODEM_LINK_STEP_SYNC, /**< Synchronize the AT channel and disable command echo. */
+    MODEM_LINK_STEP_SIM, /**< Check whether the SIM is ready. */
+    MODEM_LINK_STEP_REG, /**< Wait for LTE network registration. */
+    MODEM_LINK_STEP_PDP, /**< Open the packet-data context. */
+    MODEM_LINK_STEP_MQTT_START, /**< Start the MQTT service. */
+    MODEM_LINK_STEP_MQTT_ACQ, /**< Allocate the SIM7600 MQTT client. */
+    MODEM_LINK_STEP_MQTT_CONN, /**< Connect the client to the broker. */
+    MODEM_LINK_STEP_MQTT_SUB, /**< Subscribe to the commands topic when enabled. */
+    MODEM_LINK_STEP_UP /**< MQTT setup is complete and publishes may proceed. */
 } modem_link_step_t;
 
 /**

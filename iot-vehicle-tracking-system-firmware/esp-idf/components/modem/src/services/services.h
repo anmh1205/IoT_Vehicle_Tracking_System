@@ -12,12 +12,13 @@
 #include "ivts_core/model/gnss.h"
 
 /** @brief LTE and MQTT connection state owned and mutated by the modem task after startup. */
-typedef struct {
-    modem_link_step_t step;           /**< Current link step. */
-    uint32_t    attempt;      /**< Failures counted for the current step. */
-    uint32_t    fails_total;  /**< Accumulated failures. The threshold requests a power cycle. */
-    uint64_t    retry_at_ms;     /**< Earliest monotonic retry time in milliseconds, or zero for no delay. */
-    uint64_t    entered_at_ms;     /**< Monotonic entry time of the current step in milliseconds. */
+typedef struct
+{
+    modem_link_step_t step; /**< Current link step. */
+    uint32_t attempt; /**< Failures for this step, shared by CONNECT and SUB until broker readiness. */
+    uint32_t fails_total; /**< Accumulated failures. The threshold requests a power cycle. */
+    uint64_t retry_at_ms; /**< Earliest monotonic retry time in milliseconds, or zero for no delay. */
+    uint64_t entered_at_ms; /**< Monotonic entry time of the current step in milliseconds. */
 } modem_link_t;
 
 /**
@@ -37,34 +38,55 @@ void modem_link_tick(void);
  */
 void modem_link_init(void);
 /**
+ * @brief Start a new logical link at SYNC when power is known, otherwise at the guarded POWER probe.
+ *
+ * Retained RF-off and prior link progress survive OFF. The UART PM lock is acquired before communication.
+ * @note Context: Modem task while handling a start request from OFF. Non-blocking.
+ */
+void modem_link_start(void);
+/**
  * @brief Attempt the guarded shutdown pulse and clear tracked GNSS power if it runs.
  *
  * @note Context: Modem task during shutdown or recovery. Blocking: A permitted pulse delays for
  *       3000 ms after tick conversion. The restart guard is checked on later calls.
  */
 void modem_link_power_down(void);
+/**
+ * @brief Disable RF while keeping the SIM7600 powered for a later resume.
+ * @return True when the module acknowledges RF-off.
+ * @note Context: Modem task after attempting GNSS shutdown. Uses a 2000 ms AT deadline.
+ */
+bool modem_link_disable_rf(void);
+/**
+ * @brief Read the link generation before a multi-command operation.
+ * @return Step-entry counter; any changed value invalidates an earlier operation's result.
+ * @note Context: Modem task. Non-blocking.
+ */
+uint32_t modem_link_get_generation(void);
 
 /** @brief Transition requested by a single link step. */
-typedef enum {
-    MODEM_LINK_IDLE, /**< Leave the step and retry deadline alone.
-     */MODEM_LINK_ADVANCE, /**< Enter the target step with an optional delay.
-     */MODEM_LINK_FAIL, /**< Count a failure and apply recovery or backoff.
-     */MODEM_LINK_RETRY_LATER, /**< Retry after a delay without counting a failure.
-     */MODEM_LINK_RESTART, /**< Count a registration failure and return to POWER with backoff or a shutdown guard.
-     */MODEM_LINK_BROKER_UP, /**< Enter UP and report broker readiness. */
+typedef enum
+{
+    MODEM_LINK_IDLE, /**< Leave the step and retry deadline alone. */
+    MODEM_LINK_ADVANCE, /**< Enter the target step with an optional delay. */
+    MODEM_LINK_FAIL, /**< Count a failure and apply recovery or backoff. */
+    MODEM_LINK_RETRY_LATER, /**< Retry after a delay without counting a failure. */
+    MODEM_LINK_RESTART, /**< Count a registration failure and return to POWER with backoff or a shutdown guard. */
+    MODEM_LINK_BROKER_UP, /**< Commit UP and report readiness after the final signal query preserves establishment. */
 } step_action_t;
 
 /** @brief By-value result from a link step, consumed by the modem task. */
-typedef struct {
-    step_action_t action;       /**< Transition or scheduling action to apply. */
-    modem_link_step_t target;   /**< Destination for MODEM_LINK_ADVANCE. */
-    uint32_t delay_ms;          /**< Delay before the next step in milliseconds for advance or retry. */
+typedef struct
+{
+    step_action_t action; /**< Transition or scheduling action to apply. */
+    modem_link_step_t target; /**< Destination for MODEM_LINK_ADVANCE. */
+    uint32_t delay_ms; /**< Delay before the next step in milliseconds for advance or retry. */
 } step_result_t;
 
 /**
  * @brief Execute link work for the current step and return the requested transition.
  *
- * The step may perform I/O or emit network-up. The tick function applies the returned action.
+ * The step may perform I/O. The tick applies the result only while the originating step is current.
  *
  * @param link Required link state borrowed for the call.
  * @return The action, optional target and delay. Unhandled steps return MODEM_LINK_IDLE.
@@ -87,6 +109,28 @@ void modem_gnss_init(void);
  */
 void modem_gnss_request(bool enabled);
 /**
+ * @brief Set driving GNSS poll demand and make changed demand eligible immediately.
+ * @param driving_period_ms Requested period in milliseconds, or zero to restore the configured slow period.
+ * @note Context: Modem task. Non-blocking; the poller applies capability and MQTT-budget limits.
+ */
+void modem_gnss_set_period(uint32_t driving_period_ms);
+/**
+ * @brief Account for MQTT work and the UART service interval in the driving poll budget.
+ * @param occupied_ms Time spent publishing plus the nominal wait between modem loops.
+ * @note Context: Modem task after publishing. Non-blocking.
+ */
+void modem_gnss_limit_for_publish(uint64_t occupied_ms);
+/**
+ * @brief Drop GNSS demand and try twice to confirm the engine is off before entering RF-off.
+ * @return True if the engine is confirmed off.
+ * @note Context: Modem task. Uses up to 2500 ms of nominal AT deadlines and settling time. Failure keeps
+ *       power conservatively on and unknown for reconciliation on next demand; RF-off retention is still allowed.
+ *       Optional constellation setup is deferred until the next start while GNSS is confirmed off.
+ */
+bool modem_gnss_suspend(void);
+/** @brief Advance XTRA setup after broker bring-up. Modem task, up to 3000 ms of AT deadlines and an RTC read. */
+void modem_gnss_setup_xtra(void);
+/**
  * @brief Clear the tracked GNSS power state after a modem shutdown pulse.
  *
  * The requested state survives for reconciliation when link startup permits GNSS work again.
@@ -100,10 +144,22 @@ void modem_gnss_reset_power(void);
  * When a power command fails, query actual GNSS state. When the full fix command or parser fails,
  * try the fallback report. A parsed no-fix report is still an event and does not trigger fallback.
  *
- * @note Context: Modem task at the SIM step or later. Blocking: Uses up to 7 s of nominal AT deadlines for
- *       a power change and state query, or up to 4 s for a full report and fallback.
+ * @note Context: Modem task at the SIM step or later. Blocking: A start with a state/assistance
+ *       query, clock synchronization and fallback has up to 14.5 s of nominal AT deadlines. A full report plus fallback
+ *       has up to 4 s, plus up to 3 s for optional first-poll setup.
+ *       Constellation setup while confirmed off can add up to 2500 ms before a start, once per power cycle.
  */
 void modem_gnss_step(void);
+
+/**
+ * @brief Parse a +CGNSSMODE test response containing lists, ranges or both.
+ * @param line NUL-terminated AT response borrowed for the call.
+ * @param[out] mode_values Bit n indicates mode n is advertised by this firmware.
+ * @param[out] dpo_values Bit n indicates DPO value n is advertised, or zero if omitted.
+ * @return True on a valid response. Outputs are untouched on failure.
+ * @note Context: Modem task or host caller. Non-blocking.
+ */
+bool modem_gnss_parse_constellations(const char *line, uint16_t *mode_values, uint16_t *dpo_values);
 
 /* The parsers below decode SIM7600 reports without I/O. The manual describes the full and fallback
  * report formats in sections 17.2.2 and 17.2.21 of the SIM7500_SIM7600 Series AT Command Manual V2.00. */
