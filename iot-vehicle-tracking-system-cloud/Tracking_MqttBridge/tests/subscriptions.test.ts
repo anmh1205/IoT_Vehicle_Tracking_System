@@ -20,6 +20,7 @@ test('subscribeToDeviceTopics subscribes to every device topic with expected QoS
 
   assert.deepEqual(subscribedTopics, {
     [DEVICE_TOPICS.RAW_DATA]: { qos: 0 },
+    [DEVICE_TOPICS.RAW_DATA_BATCH]: { qos: 1 },
     [DEVICE_TOPICS.STATUS]: { qos: 1 },
     [DEVICE_TOPICS.EVENTS]: { qos: 1 },
     [DEVICE_TOPICS.FIRMWARE]: { qos: 1 },
@@ -47,7 +48,7 @@ test('a QoS1 topic downgraded to QoS0 is not accepted', async () => {
     subscribe(topics: Record<string, { qos: 0 | 1 }>, callback: (error: Error | null, grants: unknown[]) => void) {
       callback(null, Object.entries(topics).map(([topic, { qos }]) => ({
         topic,
-        qos: topic === DEVICE_TOPICS.COMMAND_ACK ? 0 : qos,
+        qos: topic === DEVICE_TOPICS.RAW_DATA_BATCH ? 0 : qos,
       })));
       return this;
     },

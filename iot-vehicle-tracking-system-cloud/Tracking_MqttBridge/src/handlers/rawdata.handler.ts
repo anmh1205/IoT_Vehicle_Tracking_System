@@ -1,4 +1,4 @@
-import { rawDataSchema } from '../validators/payload.validator';
+import { RAW_DATA_BATCH_MAX_BYTES, rawDataBatchSchema, rawDataSchema } from '../validators/payload.validator';
 import type { RawDataPayload, RawDiagnostics } from '../types/payload.types';
 import {
   ensureDeviceSession,
@@ -12,7 +12,7 @@ import {
 } from '../infrastructure/database';
 import { writeDeviceTelemetry } from '../infrastructure/victoriametrics';
 import { writeDeviceEvent } from '../infrastructure/victorialogs';
-import { publishInternalEvent } from '../publishers/internal-event.publisher';
+import { publishInternalEvent, publishInternalEventDurable } from '../publishers/internal-event.publisher';
 import { publishSessionAssignment } from '../publishers/session-assignment.publisher';
 import { getStatus, resolveSessionId, setStatus } from '../cache/device-state.cache';
 import { addUpdate } from '../services/batch-writer.service';
@@ -780,19 +780,7 @@ const evaluateObdMaintenanceRules = (
   });
 };
 
-/**
- * Handle raw telemetry data from devices on topic v1/{deviceId}/rawdata.
- *
- * Processing flow:
- * 1. Validate payload with Zod
- * 2. Validate device auth (check auth_token against DB)
- * 3. Get or create session
- * 4. Write to VictoriaMetrics (time-series)
- * 5. Write to VictoriaLogs (event log)
- * 6. Add to batch writer (PostgreSQL)
- * 7. Check status change -> publish internal event
- * 8. Check alerts (IMU acceleration delta threshold) -> publish internal event
- */
+/** Handle a single live or legacy replay RAW message. */
 export const handleRawData = async (
   deviceIdFromTopic: string,
   message: Buffer,
@@ -804,7 +792,49 @@ export const handleRawData = async (
     logger.warn({ deviceId: deviceIdFromTopic, event: 'rawdata_payload_invalid_json' }, 'Invalid rawdata payload');
     return;
   }
+  await processRawDataRecord(deviceIdFromTopic, parsed, false);
+};
 
+/** Validate the envelope, then process each record independently in wire order. */
+export const handleRawDataBatch = async (deviceId: string, message: Buffer): Promise<void> => {
+  let parsed: unknown;
+  try {
+    if (message.length <= RAW_DATA_BATCH_MAX_BYTES) {
+      parsed = JSON.parse(message.toString());
+    }
+  } catch {
+    // The envelope validator below also rejects missing and oversized messages.
+  }
+  const batch = rawDataBatchSchema.safeParse(parsed);
+  if (!batch.success) {
+    logger.warn({ deviceId, bytes: message.length, event: 'rawdata_batch_invalid' }, 'Invalid rawdata batch');
+    return;
+  }
+
+  let accepted = 0;
+  let rejected = 0;
+  try {
+    for (const record of batch.data.records) {
+      if (await processRawDataRecord(deviceId, record, true)) {
+        accepted++;
+      } else {
+        rejected++;
+      }
+    }
+  } finally {
+    const records = batch.data.records.length;
+    logger.info(
+      { deviceId, records, accepted, rejected, unfinished: records - accepted - rejected, event: 'rawdata_batch_processed' },
+      'Rawdata batch processed',
+    );
+  }
+};
+
+const processRawDataRecord = async (
+  deviceIdFromTopic: string,
+  parsed: unknown,
+  isReplay: boolean,
+): Promise<boolean> => {
   // 1. Validate payload
   const result = rawDataSchema.safeParse(parsed);
   if (!result.success) {
@@ -812,7 +842,7 @@ export const handleRawData = async (
       { deviceId: deviceIdFromTopic, issues: result.error.issues, event: 'rawdata_payload_validation_failed' },
       'Invalid rawdata payload',
     );
-    return;
+    return false;
   }
 
   const payload = result.data;
@@ -854,14 +884,14 @@ export const handleRawData = async (
       { topicDeviceId: deviceIdFromTopic, payloadDeviceId: payload.device_id, event: 'rawdata_device_id_mismatch' },
       'Rawdata device id mismatch',
     );
-    return;
+    return false;
   }
 
   // 2. Validate device auth
   const device = await validateDevice(payload.device_id, payload.auth_token);
   if (!device) {
     logger.warn({ deviceId: payload.device_id, event: 'device_auth_failed' }, 'Device auth failed');
-    return;
+    return false;
   }
 
   const { timestampMs, source: timestampSource } = normalizePayloadTimestamp(
@@ -906,19 +936,21 @@ export const handleRawData = async (
   );
   const sessionBootId = payload.boot_id ?? payload.metadata?.boot_id;
   const payloadCanonicalSessionId = payload.canonical_session_id ?? null;
-  const liveMutationDecision = shouldAcceptLiveMutation({
-    incomingTimestampMs: timestampMs,
-    incomingSeqNo: seqNo,
-    incomingRuntimeBootId: metadataBootId ?? sessionBootId,
-    incomingSessionBootId: sessionBootId,
-    incomingLocalSessionKey: localSessionKey,
-    cachedLastPayloadTimestampMs: previousState?.lastPayloadTimestampMs ?? null,
-    cachedLastSeqNo: previousState?.lastSeqNo ?? null,
-    cachedRuntimeBootId: previousState?.runtimeBootId ?? previousState?.bootId ?? null,
-    cachedSessionBootId: previousState?.bootId ?? null,
-    cachedLocalSessionKey: previousState?.localSessionKey ?? null,
-    persistedWatermarkMs,
-  });
+  const liveMutationDecision = isReplay
+    ? { accept: false, reason: 'offline_replay', watermarkMs: persistedWatermarkMs }
+    : shouldAcceptLiveMutation({
+        incomingTimestampMs: timestampMs,
+        incomingSeqNo: seqNo,
+        incomingRuntimeBootId: metadataBootId ?? sessionBootId,
+        incomingSessionBootId: sessionBootId,
+        incomingLocalSessionKey: localSessionKey,
+        cachedLastPayloadTimestampMs: previousState?.lastPayloadTimestampMs ?? null,
+        cachedLastSeqNo: previousState?.lastSeqNo ?? null,
+        cachedRuntimeBootId: previousState?.runtimeBootId ?? previousState?.bootId ?? null,
+        cachedSessionBootId: previousState?.bootId ?? null,
+        cachedLocalSessionKey: previousState?.localSessionKey ?? null,
+        persistedWatermarkMs,
+      });
   const cachedResolvedSessionId = resolveSessionId(payload.device_id, {
     localSessionKey,
     canonicalSessionId: payloadCanonicalSessionId,
@@ -1034,7 +1066,7 @@ export const handleRawData = async (
     );
   }
 
-  if (!liveMutationDecision.accept) {
+  if (!isReplay && !liveMutationDecision.accept) {
     logger.warn(
       {
         deviceId: payload.device_id,
@@ -1069,9 +1101,9 @@ export const handleRawData = async (
     resolvedClosingTelemetry;
   const shouldMutateLiveState =
     liveMutationDecision.accept && !shouldAppendHistoricalSessionTelemetry;
-  const shouldPublishDataEvent = shouldMutateLiveState || shouldAppendHistoricalSessionTelemetry;
+  const shouldPublishDataEvent = isReplay || shouldMutateLiveState || shouldAppendHistoricalSessionTelemetry;
 
-  if (shouldAppendHistoricalSessionTelemetry) {
+  if (shouldAppendHistoricalSessionTelemetry && !isReplay) {
     logger.info(
       {
         deviceId: payload.device_id,
@@ -1264,7 +1296,7 @@ export const handleRawData = async (
   }
 
   if (shouldPublishDataEvent) {
-    publishInternalEvent('data', {
+    const event = {
       device_id: payload.device_id,
       vehicle_id: device.vehicle_id ?? undefined,
       session_id: sessionId,
@@ -1293,9 +1325,14 @@ export const handleRawData = async (
       runtime_boot_id: metadataBootId,
       live_mutation: shouldMutateLiveState,
       historical_session_append: shouldAppendHistoricalSessionTelemetry,
-      stale_reason: shouldRetainStaleSessionTelemetry ? liveMutationDecision.reason : undefined,
+      stale_reason: isReplay || shouldRetainStaleSessionTelemetry ? liveMutationDecision.reason : undefined,
       timestamp: new Date(timestampMs).toISOString(),
-    });
+    };
+    if (isReplay) {
+      await publishInternalEventDurable('data', event);
+    } else {
+      publishInternalEvent('data', event);
+    }
   }
 
   const obdAlertContext: ObdAlertContext = {
@@ -1331,4 +1368,5 @@ export const handleRawData = async (
       }
     });
   }
+  return true;
 };
