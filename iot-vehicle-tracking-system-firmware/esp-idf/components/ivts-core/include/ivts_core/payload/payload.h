@@ -15,7 +15,7 @@
 #include "ivts_core/model/telemetry.h"
 #include "ivts_core/payload/meta.h"
 
-#define IVTS_PAYLOAD_MAX 2048u   /**< Payload buffer capacity used by the app, in bytes including NUL. */
+#define IVTS_PAYLOAD_MAX 2048u /**< Payload buffer capacity used by the app, in bytes including NUL. */
 
 /**
  * @brief Serialize telemetry from a captured record.
@@ -35,8 +35,7 @@
  *
  * @note Context: Any task with valid caller-owned data. Blocking: non-blocking.
  */
-ivts_err_t ivts_payload_rawdata(const ivts_msg_meta_t *m, const ivts_record_t *r,
-                                const ivts_telemetry_t *live,
+ivts_err_t ivts_payload_rawdata(const ivts_msg_meta_t *m, const ivts_record_t *r, const ivts_telemetry_t *live,
                                 char *buf, size_t cap, size_t *len);
 /**
  * @brief Serialize device and session status.
@@ -58,9 +57,8 @@ ivts_err_t ivts_payload_rawdata(const ivts_msg_meta_t *m, const ivts_record_t *r
  *
  * @note Context: Any task with valid caller-owned data. Blocking: non-blocking.
  */
-ivts_err_t ivts_payload_status(const ivts_msg_meta_t *m, const ivts_telemetry_t *t,
-                               const ivts_session_id_t *session, ivts_boundary_kind_t boundary, bool heartbeat,
-                               char *buf, size_t cap, size_t *len);
+ivts_err_t ivts_payload_status(const ivts_msg_meta_t *m, const ivts_telemetry_t *t, const ivts_session_id_t *session,
+                               ivts_boundary_kind_t boundary, bool heartbeat, char *buf, size_t cap, size_t *len);
 /**
  * @brief Serialize a device event.
  * @param m Required metadata with a non-NULL NUL-terminated device ID, borrowed for the call.
@@ -76,5 +74,5 @@ ivts_err_t ivts_payload_status(const ivts_msg_meta_t *m, const ivts_telemetry_t 
  *
  * @note Context: Any task with valid caller-owned data. Blocking: non-blocking.
  */
-ivts_err_t ivts_payload_event(const ivts_msg_meta_t *m, int32_t code, const char *severity,
-                              const char *message, char *buf, size_t cap, size_t *len);
+ivts_err_t ivts_payload_event(const ivts_msg_meta_t *m, int32_t code, const char *severity, const char *message,
+                              char *buf, size_t cap, size_t *len);

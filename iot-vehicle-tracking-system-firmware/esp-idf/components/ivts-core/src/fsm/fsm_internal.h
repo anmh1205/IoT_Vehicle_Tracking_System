@@ -17,5 +17,4 @@
  *
  * @note Context: App task. Blocking: non-blocking.
  */
-void ivts_fsm_run_state(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg,
-                        const ivts_fsm_in_t *in, ivts_fsm_out_t *out);
+void ivts_fsm_run_state(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivts_fsm_in_t *in, ivts_fsm_out_t *out);

@@ -11,13 +11,15 @@
 #include "ivts_core/base/err.h"
 
 /** @brief Caller-owned UTC date and time in the Gregorian calendar. */
-typedef struct {
-    uint16_t year;    /**< Year. Calendar-to-Unix conversion accepts 1970 through 2099. */
-    uint8_t  month;   /**< 1..12 */
-    uint8_t  day;     /**< Day, 1 through the last day of the month. */
-    uint8_t  hour, /**< Hour, 0 through 23. */ min, /**< Minute, 0 through 59.
-                         */ sec; /**< Second, 0 through 59. */
-    uint16_t ms;      /**< 0..999 */
+typedef struct
+{
+    uint16_t year; /**< Year. Calendar-to-Unix conversion accepts 1970 through 2099. */
+    uint8_t month; /**< 1..12 */
+    uint8_t day; /**< Day, 1 through the last day of the month. */
+    uint8_t hour, /**< Hour, 0 through 23. */ min, /**< Minute, 0 through 59.
+                         */
+        sec; /**< Second, 0 through 59. */
+    uint16_t ms; /**< 0..999 */
 } ivts_civil_t;
 
 /**

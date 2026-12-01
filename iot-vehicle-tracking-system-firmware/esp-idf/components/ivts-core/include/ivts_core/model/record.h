@@ -16,37 +16,42 @@
 #include "ivts_core/model/obd.h"
 #include "ivts_core/model/session.h"
 
-#define IVTS_RECORD_VERSION  2u    /**< Version emitted by the current encoder. */
-#define IVTS_RECORD_V1_SIZE  47u   /**< Encoded size of a version 1 record in bytes. */
-#define IVTS_RECORD_V2_SIZE  81u  /**< Encoded size of a version 2 record in bytes. */
-#define IVTS_RECORD_MAX_SIZE IVTS_RECORD_V2_SIZE  /**< Byte capacity for the largest supported record. */
+#define IVTS_RECORD_VERSION 3u /**< Version with capture-time sample ages. */
+#define IVTS_RECORD_V1_SIZE 47u /**< Encoded size of a version 1 record in bytes. */
+#define IVTS_RECORD_V2_SIZE 81u /**< Encoded size of a version 2 record in bytes. */
+#define IVTS_RECORD_V3_SIZE 89u /**< Encoded size with sample ages. */
+#define IVTS_RECORD_MAX_SIZE IVTS_RECORD_V3_SIZE /**< Byte capacity for the largest supported record. */
 
 /** @brief Caller-owned telemetry sample with the identity used for replay. */
-typedef struct {
-    uint32_t          boot_id;     /**< Boot ID used with the sequence to preserve message identity across replay. */
-    uint32_t          seq;         /**< Sequence allocated at capture and reused during replay. */
-    ivts_gnss_t       gnss;  /**< GNSS observation and validity at capture. */
-    ivts_obd_sample_t obd;  /**< OBD values and validity at capture. */
-    uint16_t          vehicle_mv;  /**< Vehicle supply in millivolts at capture. */
-    uint16_t          device_mv;  /**< Device supply in millivolts at capture. */
-    uint8_t           ignition;    /**< ivts_ignition_t. */
-    uint8_t           motion;      /**< ivts_motion_t. */
-    uint8_t           vehicle;     /**< ivts_vehicle_t. */
-    uint64_t          captured_unix_ms; /**< Trusted sample time in Unix milliseconds. Zero means unavailable. */
-    uint32_t          uptime_ms;        /**< Monotonic sample time in milliseconds. */
-    uint32_t          imu_delta_mmps2;  /**< Peak acceleration deviation in millimetres per second squared. */
-    ivts_session_id_t session;  /**< Session identity at capture, with local_key zero when absent. */
-    uint8_t           device;           /**< ivts_device_state_t. */
-    uint8_t           sleep;            /**< ivts_sleep_mode_t. */
+typedef struct
+{
+    uint32_t boot_id; /**< Boot ID used with the sequence to preserve message identity across replay. */
+    uint32_t seq; /**< Sequence allocated at capture and reused during replay. */
+    ivts_gnss_t gnss; /**< GNSS observation and validity at capture. */
+    ivts_obd_sample_t obd; /**< OBD values and validity at capture. */
+    uint16_t vehicle_mv; /**< Vehicle supply in millivolts at capture. */
+    uint16_t device_mv; /**< Device supply in millivolts at capture. */
+    uint8_t ignition; /**< ivts_ignition_t. */
+    uint8_t motion; /**< ivts_motion_t. */
+    uint8_t vehicle; /**< ivts_vehicle_t. */
+    uint64_t captured_unix_ms; /**< Trusted sample time in Unix milliseconds. Zero means unavailable. */
+    uint32_t uptime_ms; /**< Monotonic sample time in milliseconds. */
+    uint32_t imu_delta_mmps2; /**< Captured last motion interrupt's observed peak delta in mm/s^2, or zero. */
+    ivts_session_id_t session; /**< Session identity at capture, with local_key zero when absent. */
+    uint8_t device; /**< ivts_device_state_t. */
+    uint8_t sleep; /**< ivts_sleep_mode_t. */
+    bool sample_ages_known; /**< The capture recorded source ages. False for older records. */
+    uint32_t gnss_sample_age_ms; /**< Time since the last distinct GNSS sample at capture. */
+    uint32_t obd_sample_age_ms; /**< OBD sample age at capture, or UINT32_MAX when unavailable. */
 } ivts_record_t;
 
 /**
  * @brief Encode a record in the current offline format.
  * @param r Required record borrowed for the call.
  * @param[out] buf Required destination. Written only on success.
- * @param cap Buffer capacity in bytes, at least IVTS_RECORD_V2_SIZE.
+ * @param cap Buffer capacity in bytes. Use IVTS_RECORD_MAX_SIZE for a new capture.
  * @param[out] out_len Optional byte count. Written only on success.
- * @retval IVTS_OK The version 2 record is encoded.
+ * @retval IVTS_OK The record is encoded, with version 2 used when ages are unavailable.
  * @retval IVTS_ERR_INVALID_ARG A required pointer is NULL or the capacity is too small.
  *
  * @note Context: Any task with valid caller-owned data. Blocking: non-blocking.
@@ -56,7 +61,7 @@ ivts_err_t ivts_record_encode(const ivts_record_t *r, uint8_t *buf, size_t cap, 
 /**
  * @brief Decode a supported version of an offline record.
  *
- * Versions 1 and 2 are supported. Version 1 leaves later fields zero except captured_unix_ms,
+ * Versions 1 through 3 are supported. Version 1 leaves later fields zero except captured_unix_ms,
  * which uses the GNSS timestamp when its fix is valid. Extra bytes are ignored.
  * The storage queue validates the CRC of the containing frame.
  *
@@ -85,3 +90,15 @@ ivts_err_t ivts_record_decode(const uint8_t *buf, size_t len, ivts_record_t *r);
  * @note Context: App task. Blocking: non-blocking.
  */
 bool ivts_record_precedes_boundary(const ivts_record_t *r, const ivts_session_boundary_t *b);
+
+/**
+ * @brief Compare distinct boot IDs modulo 2^32 within half the counter range.
+ * @param boot_id Candidate boot ID.
+ * @param reference Boot ID to compare against.
+ * @return True when the candidate follows the reference.
+ * @note Context: Any task. Non-blocking.
+ */
+static inline bool ivts_boot_id_is_after(uint32_t boot_id, uint32_t reference)
+{
+    return boot_id != reference && boot_id - reference < UINT32_C(0x80000000);
+}

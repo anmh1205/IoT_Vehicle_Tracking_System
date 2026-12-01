@@ -21,7 +21,4 @@ typedef uint64_t ivts_ms_t;
  *
  * @note Context: Any task. Blocking: non-blocking.
  */
-static inline ivts_ms_t ivts_elapsed(ivts_ms_t now, ivts_ms_t since)
-{
-    return (now >= since) ? (now - since) : 0u;
-}
+static inline ivts_ms_t ivts_elapsed(ivts_ms_t now, ivts_ms_t since) { return (now >= since) ? (now - since) : 0u; }

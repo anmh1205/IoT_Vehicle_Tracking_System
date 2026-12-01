@@ -10,11 +10,12 @@
 #include "ivts_core/payload/json_reader.h"
 
 /** @brief Borrowed view over a parsed JSON object. Keep both backing arrays valid while in use. */
-typedef struct {
-    const char *text;  /**< Original JSON bytes used to produce the tokens. */
-    const ivts_jtok_t *tokens;  /**< Token array returned by tokenization. */
-    int count;  /**< Number of populated tokens. */
-    int index;  /**< Token index of the target object. */
+typedef struct
+{
+    const char *text; /**< Original JSON bytes used to produce the tokens. */
+    const ivts_jtok_t *tokens; /**< Token array returned by tokenization. */
+    int count; /**< Number of populated tokens. */
+    int index; /**< Token index of the target object. */
 } ivts_json_obj_t;
 
 /**

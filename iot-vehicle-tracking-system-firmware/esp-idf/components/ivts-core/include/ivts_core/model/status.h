@@ -15,35 +15,38 @@
 #include "ivts_core/model/telemetry.h"
 
 /** @brief App-owned view of values borrowed for one status formatting call. */
-typedef struct {
-    const ivts_telemetry_t *telemetry;   /**< Borrowed app snapshot. */
-    ivts_fsm_state_t fsm;  /**< Current app state machine state. */
-    ivts_link_t      link;  /**< Current modem network and broker connection level. */
-    uint64_t uptime_ms;  /**< Monotonic milliseconds since boot. */
-    uint32_t queue_pending;              /**< Offline records awaiting replay. */
-    uint32_t event_drops;                /**< App queue events dropped since boot. */
-    uint32_t cmd_drops;                  /**< Cloud commands dropped by the modem FIFO. */
-    uint32_t heap_free_bytes;  /**< Current free heap in bytes. */
-    uint32_t heap_min_bytes;  /**< Minimum free heap in bytes since boot. */
-    uint64_t utc_unix_ms;                /**< RTC time, zero when unavailable. */
-    bool rtc_trusted;  /**< True when the app trusts the RTC time. */
-    bool publishing;                     /**< A QoS 1 publish awaits its PUBACK. */
-    bool control_pending;                /**< Control delivery or command handling is pending. */
-    bool queue_unflushed;                /**< An offline record push has not reached the SD card yet. */
-    bool ota_active;  /**< True while the app considers an OTA update in progress. */
-    bool tracking_enabled;  /**< True when the app enables trip tracking. */
+typedef struct
+{
+    const ivts_telemetry_t *telemetry; /**< Borrowed app snapshot. */
+    ivts_fsm_state_t fsm; /**< Current app state machine state. */
+    ivts_link_t link; /**< Current modem network and broker connection level. */
+    uint64_t uptime_ms; /**< Monotonic milliseconds since boot. */
+    uint32_t queue_pending; /**< Offline records awaiting replay. */
+    uint32_t raw_rate_per_min; /**< New RAW captures in the trailing 60 seconds. */
+    uint32_t event_drops; /**< App queue events dropped since boot. */
+    uint32_t cmd_drops; /**< Cloud commands dropped by the modem FIFO. */
+    uint32_t heap_free_bytes; /**< Current free heap in bytes. */
+    uint32_t heap_min_bytes; /**< Minimum free heap in bytes since boot. */
+    uint64_t utc_unix_ms; /**< RTC time, zero when unavailable. */
+    bool rtc_trusted; /**< True when the app trusts the RTC time. */
+    bool publishing; /**< A QoS 1 publish awaits its PUBACK. */
+    bool control_pending; /**< Control delivery or command handling is pending. */
+    bool queue_unflushed; /**< An offline record push has not reached the SD card yet. */
+    bool ota_active; /**< True while the app considers an OTA update in progress. */
+    bool tracking_enabled; /**< True when the app enables trip tracking. */
 } ivts_status_view_t;
 
 /** @brief Field group selected for a single console line. */
-typedef enum {
-    IVTS_STATUS_CORE = 0,  /**< Summarize FSM, device and vehicle state, link, queue and uptime. */
-    IVTS_STATUS_NET,  /**< Show connectivity, pending delivery, OTA and tracking flags. */
-    IVTS_STATUS_TIME,  /**< Show UTC time and RTC trust. */
-    IVTS_STATUS_POWER,  /**< Show both supply voltages and the peak IMU deviation. */
-    IVTS_STATUS_GNSS,  /**< Show fix validity and available position data. */
-    IVTS_STATUS_OBD,  /**< Show BLE, ELM327 and ECU state and available PID readings. */
-    IVTS_STATUS_SYS,  /**< Show heap and event and command drop counts. */
-    IVTS_STATUS_COUNT  /**< Sentinel after the last status group. */
+typedef enum
+{
+    IVTS_STATUS_CORE = 0, /**< Summarize FSM, device and vehicle state, link, queue and uptime. */
+    IVTS_STATUS_NET, /**< Show connectivity, pending delivery, OTA and tracking flags. */
+    IVTS_STATUS_TIME, /**< Show UTC time and RTC trust. */
+    IVTS_STATUS_POWER, /**< Show both supply voltages and the peak IMU deviation. */
+    IVTS_STATUS_GNSS, /**< Show fix validity and available position data. */
+    IVTS_STATUS_OBD, /**< Show BLE, ELM327 and ECU state and available PID readings. */
+    IVTS_STATUS_SYS, /**< Show heap and event and command drop counts. */
+    IVTS_STATUS_COUNT /**< Sentinel after the last status group. */
 } ivts_status_group_t;
 
 /**
@@ -51,7 +54,7 @@ typedef enum {
  *
  * @code
  * status fsm=DRIVING dev=ACTIVE ign=ON motion=MOVING vehicle=MOVING_ON link=BROKER_UP queue=0 up=00:12:34
- * status net link=BROKER_UP publishing=no control_pending=no queue=0 unflushed=no ota=no tracking=yes
+ * status net link=BROKER_UP publishing=no control_pending=no queue=0 unflushed=no ota=no tracking=yes raw_rate=120/min
  * status time utc=2026-11-27T08:01:12Z rtc=trusted
  * status power vehicle=13.52V device=4.05V imu_peak=0mmps2
  * status gnss fix=yes sats=9 pos=21.0285123,105.8542000 speed=36.0km/h course=182.5

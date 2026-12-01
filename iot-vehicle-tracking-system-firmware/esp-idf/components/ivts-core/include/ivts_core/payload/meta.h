@@ -13,18 +13,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define IVTS_MSG_ID_SIZE 37u  /**< Formatted UUID capacity in bytes including NUL. */
-#define IVTS_BOOT_ID_SIZE 9u  /**< Capacity for eight hexadecimal digits and NUL. */
+#define IVTS_MSG_ID_SIZE 37u /**< Formatted UUID capacity in bytes including NUL. */
+#define IVTS_BOOT_ID_SIZE 9u /**< Capacity for eight hexadecimal digits and NUL. */
 
 /** @brief Caller-owned metadata with strings borrowed by the builder during the call. */
-typedef struct {
-    const char *device_id;  /**< NUL-terminated device ID borrowed for serialization. */
-    const char *auth_token;    /**< Borrowed NUL-terminated token. NULL omits the field. */
-    uint32_t    boot_id;  /**< Boot identifier for the message identity. */
-    uint32_t    seq;  /**< Sequence number within the message boot. */
-    uint64_t    sent_unix_ms;  /**< Send time in Unix milliseconds. Zero means unavailable. */
-    bool        time_trusted;  /**< True when sent_unix_ms comes from a trusted source. */
-    uint64_t    uptime_ms;  /**< Monotonic milliseconds since boot, used if trusted UTC is unavailable. */
+typedef struct
+{
+    const char *device_id; /**< NUL-terminated device ID borrowed for serialization. */
+    const char *auth_token; /**< Borrowed NUL-terminated token. NULL omits the field. */
+    uint32_t boot_id; /**< Boot identifier for the message identity. */
+    uint32_t seq; /**< Sequence number within the message boot. */
+    uint64_t sent_unix_ms; /**< Send time in Unix milliseconds. Zero means unavailable. */
+    bool time_trusted; /**< True when sent_unix_ms comes from a trusted source. */
+    uint64_t uptime_ms; /**< Monotonic milliseconds since boot, used if trusted UTC is unavailable. */
 } ivts_msg_meta_t;
 
 /**

@@ -14,19 +14,23 @@
 #include "ivts_core/ota/contract.h"
 
 /** @brief App-owned image confirmation context retained in NVS across reboot. */
-typedef struct {
-    bool     pending;           /**< True while the installed image awaits confirmation. */
-    uint32_t timeout_s;         /**< Confirmation timeout, clamped to its allowed range when receiving the command. */
-    uint64_t deadline_unix_ms;  /**< Trusted UTC deadline. Zero if trusted time was unavailable during installation. */
-    char     job_id[IVTS_OTA_JOB_ID_SIZE];          /**< Firmware job whose final outcome must be reported after reboot. */
-    char     target_version[IVTS_OTA_VERSION_SIZE];  /**< NUL-terminated target firmware version. */
-    char     target_partition[IVTS_OTA_PART_LABEL_SIZE];  /**< NUL-terminated target partition label. */
+typedef struct
+{
+    bool pending; /**< True while the installed image awaits confirmation. */
+    uint32_t timeout_s; /**< Confirmation timeout, clamped to its allowed range when receiving the command. */
+    uint64_t deadline_unix_ms; /**< Trusted UTC deadline. Zero if trusted time was unavailable during installation. */
+    char job_id[IVTS_OTA_JOB_ID_SIZE]; /**< Firmware job whose final outcome must be reported after reboot. */
+    char target_version[IVTS_OTA_VERSION_SIZE]; /**< NUL-terminated target firmware version. */
+    char target_partition[IVTS_OTA_PART_LABEL_SIZE]; /**< NUL-terminated target partition label. */
 } ivts_ota_confirm_ctx_t;
 
 /** @brief Decision for the app after evaluating image confirmation. */
-typedef enum { IVTS_CONFIRM_WAIT = 0, /**< A pending image is within its window and health is false.
-       */ IVTS_CONFIRM_ACCEPT, /**< No image is pending, or the pending image is healthy within its window.
-       */ IVTS_CONFIRM_ROLLBACK /**< At least one confirmation deadline expires. */ } ivts_confirm_t;
+typedef enum
+{
+    IVTS_CONFIRM_WAIT = 0, /**< A pending image is within its window and health is false. */
+    IVTS_CONFIRM_ACCEPT, /**< No image is pending, or the pending image is healthy within its window. */
+    IVTS_CONFIRM_ROLLBACK /**< At least one confirmation deadline expires. */
+} ivts_confirm_t;
 
 /**
  * @brief Choose whether to wait, accept or roll back an image.
@@ -47,5 +51,5 @@ typedef enum { IVTS_CONFIRM_WAIT = 0, /**< A pending image is within its window 
  *
  * @note Context: App task. Blocking: non-blocking.
  */
-ivts_confirm_t ivts_ota_confirm_decide(const ivts_ota_confirm_ctx_t *p, bool healthy,
-                                       uint64_t now_unix_ms, bool time_trusted, ivts_ms_t uptime_ms);
+ivts_confirm_t ivts_ota_confirm_decide(const ivts_ota_confirm_ctx_t *p, bool healthy, uint64_t now_unix_ms,
+                                       bool time_trusted, ivts_ms_t uptime_ms);

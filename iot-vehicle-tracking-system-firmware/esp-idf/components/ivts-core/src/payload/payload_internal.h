@@ -46,8 +46,8 @@ void ivts_payload_write_session(ivts_jw_t *writer, const ivts_session_id_t *sess
  *
  * @note Context: Caller of a payload builder with exclusive access to its writer. Blocking: non-blocking.
  */
-void ivts_payload_write_state(ivts_jw_t *writer, uint8_t ignition, uint8_t motion, uint8_t vehicle,
-                              uint8_t device, uint8_t sleep);
+void ivts_payload_write_state(ivts_jw_t *writer, uint8_t ignition, uint8_t motion, uint8_t vehicle, uint8_t device,
+                              uint8_t sleep);
 
 /**
  * @brief Return the wire name for a ignition state.

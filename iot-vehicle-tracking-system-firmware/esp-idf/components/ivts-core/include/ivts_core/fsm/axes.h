@@ -13,21 +13,23 @@
 #include "ivts_core/model/telemetry.h"
 
 /** @brief Caller-owned ignition debounce and motion timing policy. */
-typedef struct {
-    uint16_t on_threshold_mv;   /**< Minimum vehicle voltage for an ignition ON candidate. */
-    uint16_t hysteresis_mv;     /**< Hysteresis width in mV. The OFF boundary is clamped to zero. */
-    uint32_t on_hold_ms;        /**< Stable interval before transition to ignition ON. */
-    uint32_t off_hold_ms;       /**< Stable interval before transition to ignition OFF. */
-    uint32_t motion_quiet_ms;   /**< Time without a motion interrupt before switching to STATIONARY. */
+typedef struct
+{
+    uint16_t on_threshold_mv; /**< Minimum vehicle voltage for an ignition ON candidate. */
+    uint16_t hysteresis_mv; /**< Hysteresis width in mV. The OFF boundary is clamped to zero. */
+    uint32_t on_hold_ms; /**< Stable interval before transition to ignition ON. */
+    uint32_t off_hold_ms; /**< Stable interval before transition to ignition OFF. */
+    uint32_t motion_quiet_ms; /**< Time without a motion interrupt before switching to STATIONARY. */
 } ivts_axes_cfg_t;
 
 /** @brief Mutable axis state owned by the app task. */
-typedef struct {
-    ivts_ignition_t ign;              /**< Debounced ignition value. */
-    ivts_ignition_t candidate;        /**< Most recent raw ignition candidate. */
-    ivts_ms_t       candidate_since;  /**< Monotonic milliseconds when this candidate first appears. */
-    ivts_motion_t   motion;  /**< Motion state inferred from interrupts and the quiet interval. */
-    ivts_ms_t       last_motion_ms;   /**< Timestamp of the most recent motion interrupt. */
+typedef struct
+{
+    ivts_ignition_t ign; /**< Debounced ignition value. */
+    ivts_ignition_t candidate; /**< Most recent raw ignition candidate. */
+    ivts_ms_t candidate_since; /**< Monotonic milliseconds when this candidate first appears. */
+    ivts_motion_t motion; /**< Motion state inferred from interrupts and the quiet interval. */
+    ivts_ms_t last_motion_ms; /**< Timestamp of the most recent motion interrupt. */
 } ivts_axes_t;
 
 /**

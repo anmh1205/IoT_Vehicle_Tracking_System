@@ -10,10 +10,11 @@
 #include <stdint.h>
 
 /** @brief Caller-owned retry settings borrowed by the delay calculation. */
-typedef struct {
-    uint32_t base_ms;    /**< Delay for attempt zero. A zero value is treated as one. */
-    uint32_t max_ms;     /**< Delay cap before jitter. Values below base_ms are treated as base_ms. */
-    uint32_t jitter_ms;  /**< Add a jitter value in [0, jitter_ms]. Zero disables jitter. */
+typedef struct
+{
+    uint32_t base_ms; /**< Delay for attempt zero. A zero value is treated as one. */
+    uint32_t max_ms; /**< Delay cap before jitter. Values below base_ms are treated as base_ms. */
+    uint32_t jitter_ms; /**< Add a jitter value in [0, jitter_ms]. Zero disables jitter. */
 } ivts_backoff_t;
 
 /**

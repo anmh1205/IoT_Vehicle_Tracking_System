@@ -8,20 +8,22 @@
  */
 #include "ivts_core/base/crc32.h"
 
-#define IVTS_CRC32_POLY_REFLECTED 0xEDB88320u  /**< CRC-32 polynomial in low-bit-first form. */
+#define IVTS_CRC32_POLY_REFLECTED 0xEDB88320u /**< CRC-32 polynomial in low-bit-first form. */
 
 uint32_t ivts_crc32(uint32_t seed, const void *data, size_t len)
 {
     const uint8_t *p = (const uint8_t *)data;
-    uint32_t crc = ~seed;                  /* Recover the CRC state before extending it. */
+    uint32_t crc = ~seed; /* Recover the CRC state before extending it. */
 
-    while (len-- > 0u) {
+    while (len-- > 0u)
+    {
         crc ^= *p++;
-        for (int bit = 0; bit < 8; bit++) {
+        for (int bit = 0; bit < 8; bit++)
+        {
             /* Expand the low bit to an all-ones or all-zeroes mask. */
             uint32_t mask = 0u - (crc & 1u);
             crc = (crc >> 1) ^ (IVTS_CRC32_POLY_REFLECTED & mask);
         }
     }
-    return ~crc;                           /* Apply the final complement. */
+    return ~crc; /* Apply the final complement. */
 }

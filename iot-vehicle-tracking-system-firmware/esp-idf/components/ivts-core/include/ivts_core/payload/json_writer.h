@@ -14,17 +14,18 @@
 #include <stdint.h>
 #include "ivts_core/base/err.h"
 
-#define IVTS_JW_MAX_DEPTH 8u   /**< Number of depth slots including the root slot at depth zero. */
+#define IVTS_JW_MAX_DEPTH 8u /**< Number of depth slots including the root slot at depth zero. */
 
 /** @brief Caller-owned writer and borrowed destination. Use one task at a time per writer. */
-typedef struct {
-    char    *buf;  /**< Destination kept writable until serialization ends. */
-    size_t   cap;  /**< Destination capacity in bytes including NUL. */
-    size_t   len;  /**< Number of bytes written, excluding NUL. */
-    uint8_t  depth;  /**< Number of open containers, from zero through IVTS_JW_MAX_DEPTH minus one. */
-    bool     full;  /**< Byte output is disabled because capacity is absent or exhausted. */
-    bool     bad;          /**< Depth or decimal count error. */
-    uint8_t  need_comma;   /**< Bit d is set once depth d contains an element and a comma is needed next. */
+typedef struct
+{
+    char *buf; /**< Destination kept writable until serialization ends. */
+    size_t cap; /**< Destination capacity in bytes including NUL. */
+    size_t len; /**< Number of bytes written, excluding NUL. */
+    uint8_t depth; /**< Number of open containers, from zero through IVTS_JW_MAX_DEPTH minus one. */
+    bool full; /**< Byte output is disabled because capacity is absent or exhausted. */
+    bool bad; /**< Depth or decimal count error. */
+    uint8_t need_comma; /**< Bit d is set once depth d contains an element and a comma is needed next. */
 } ivts_jw_t;
 
 /**

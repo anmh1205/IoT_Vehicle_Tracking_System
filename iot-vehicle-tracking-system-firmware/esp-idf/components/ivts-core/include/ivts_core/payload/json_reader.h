@@ -15,21 +15,25 @@
 #include "ivts_core/base/err.h"
 
 /** @brief Syntax category assigned to a parsed JSON token. */
-typedef enum { IVTS_JT_OBJ = 1, /**< Object with key and value children.
-               */ IVTS_JT_ARR, /**< Array with element children.
-               */ IVTS_JT_STR, /**< Quoted string, including object keys.
-               */ IVTS_JT_PRIM /**< JSON number, boolean or null. */ } ivts_jtype_t;
+typedef enum
+{
+    IVTS_JT_OBJ = 1, /**< Object with key and value children. */
+    IVTS_JT_ARR, /**< Array with element children. */
+    IVTS_JT_STR, /**< Quoted string, including object keys. */
+    IVTS_JT_PRIM /**< JSON number, boolean or null. */
+} ivts_jtype_t;
 
 /** @brief Token stored in a caller-owned array and backed by the original JSON bytes. */
-typedef struct {
-    uint8_t  type;     /**< ivts_jtype_t. */
-    uint16_t start;    /**< Start offset, after the opening quote for a string. */
-    uint16_t end;      /**< End offset, at the closing quote for a string. */
-    uint16_t size;     /**< Number of key/value pairs for OBJ or elements for ARR. */
-    int16_t  parent;   /**< Index of the containing token, or -1 for the root. */
+typedef struct
+{
+    uint8_t type; /**< ivts_jtype_t. */
+    uint16_t start; /**< Start offset, after the opening quote for a string. */
+    uint16_t end; /**< End offset, at the closing quote for a string. */
+    uint16_t size; /**< Number of key/value pairs for OBJ or elements for ARR. */
+    int16_t parent; /**< Index of the containing token, or -1 for the root. */
 } ivts_jtok_t;
 
-#define IVTS_JSON_MAX_LEN 4096u   /**< Maximum accepted JSON input length in bytes. */
+#define IVTS_JSON_MAX_LEN 4096u /**< Maximum accepted JSON input length in bytes. */
 
 /**
  * @brief Tokenize one complete JSON value within capacity and depth limits.

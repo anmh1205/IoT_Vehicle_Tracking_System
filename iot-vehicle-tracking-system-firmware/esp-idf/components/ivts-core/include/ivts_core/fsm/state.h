@@ -9,15 +9,16 @@
 #pragma once
 
 /** @brief Application states used by the app task for transitions and effects. */
-typedef enum {
-    IVTS_ST_INIT = 0,  /**< The FSM starts before the first step requests GNSS. */
-    IVTS_ST_CHECK_IGN,   /**< Wait for an ignition measurement after startup or wake. */
-    IVTS_ST_DRIVING,     /**< Ignition is on. Publish driving telemetry. */
-    IVTS_ST_PARKED,      /**< Ignition is off. Wait until sleep conditions are met. */
-    IVTS_ST_ALARM,       /**< Motion triggers the alarm path while ignition is off or unknown. */
-    IVTS_ST_HEARTBEAT,   /**< A timer wake requests heartbeat status before returning to sleep. */
-    IVTS_ST_SLEEP,       /**< Sleep requested. Await a wake or reboot via deep sleep. */
-    IVTS_ST_COUNT  /**< Sentinel after the last application state. */
+typedef enum
+{
+    IVTS_ST_INIT = 0, /**< The FSM starts before the first step requests GNSS. */
+    IVTS_ST_CHECK_IGN, /**< Wait for an ignition measurement after startup or wake. */
+    IVTS_ST_DRIVING, /**< Ignition is on. Publish driving telemetry. */
+    IVTS_ST_PARKED, /**< Ignition is off. Wait until sleep conditions are met. */
+    IVTS_ST_ALARM, /**< Motion triggers the alarm path while ignition is off or unknown. */
+    IVTS_ST_HEARTBEAT, /**< A timer wake requests heartbeat status before returning to sleep. */
+    IVTS_ST_SLEEP, /**< Sleep requested. Await a wake or reboot via deep sleep. */
+    IVTS_ST_COUNT /**< Sentinel after the last application state. */
 } ivts_fsm_state_t;
 
 /**
