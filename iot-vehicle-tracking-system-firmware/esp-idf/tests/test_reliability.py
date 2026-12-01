@@ -48,6 +48,9 @@ class Reliability(unittest.TestCase):
     def test_sparse_segment_ids_and_backup_file(self):
         self.run_case("sparse")
 
+    def test_queue_boot_watermark_uses_valid_records_across_wrap(self):
+        self.run_case("boot_watermark")
+
     def test_uart_framing_and_publish_prompt(self):
         self.run_case("uart")
 
@@ -65,3 +68,6 @@ class Reliability(unittest.TestCase):
 
     def test_obd_notifications_pid_readiness_and_dtc(self):
         self.run_case("obd")
+
+    def test_batch_prefix_across_segments(self):
+        self.run_case("batch_prefix")

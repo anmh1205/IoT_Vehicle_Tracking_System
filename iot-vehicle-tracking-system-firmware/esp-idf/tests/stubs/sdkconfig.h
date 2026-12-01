@@ -1,16 +1,29 @@
+/**
+ * @file stubs/sdkconfig.h
+ * @brief Supply deterministic application defaults for host fixture builds.
+ *
+ * The host compiler reads these constants instead of a device sdkconfig. Values are test-only,
+ * and selected options allow command-line overrides; the header has no runtime state or tasks.
+ */
 #pragma once
-#define CONFIG_IVTS_MODEM_CA_CERT "host-fixture-ca.pem"
+#define CONFIG_IVTS_MODEM_CA_CERT "host-fixture-ca.pem" /**< Test-only application setting used by host fixtures. */
 
-#define CONFIG_IVTS_DEFAULT_DEVICE_ID "fixture"
-#define CONFIG_IVTS_DEFAULT_AUTH_TOKEN "fixture-token"
-#define CONFIG_IVTS_MQTT_HOST "mqtt.example.test"
-#define CONFIG_IVTS_MQTT_PORT 1883
-#define CONFIG_IVTS_MQTT_USER ""
-#define CONFIG_IVTS_MQTT_PASS ""
-#define CONFIG_IVTS_APN "test"
-#define CONFIG_IVTS_IGNITION_ON_HOLD_MS 1500
-#define CONFIG_IVTS_IGNITION_HYST_MV 500
-#define CONFIG_IVTS_POWER_SAMPLE_MS 500
-#define CONFIG_IVTS_IMU_THRESHOLD 8
-#define CONFIG_IVTS_GNSS_PERIOD_S 1
-#define CONFIG_IVTS_OBD_POLL_MS 1000
+#define CONFIG_IVTS_DEFAULT_DEVICE_ID "fixture" /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_DEFAULT_AUTH_TOKEN "fixture-token" /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_MQTT_HOST "mqtt.example.test" /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_MQTT_PORT 1883 /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_MQTT_USER "" /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_MQTT_PASS "" /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_APN "test" /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_IGNITION_ON_HOLD_MS 1500 /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_IGNITION_HYST_MV 500 /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_POWER_SAMPLE_MS 500 /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_IMU_THRESHOLD 8 /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_GNSS_PERIOD_S 1 /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_MODEM_RETAIN_MAX_SLEEP_S 300 /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_CONFIRMED_V2_TRACKING_DEVICE_ID "" /**< Test-only application setting used by host fixtures. */
+#define CONFIG_IVTS_OBD_POLL_MS 1000 /**< Test-only application setting used by host fixtures. */
+
+#ifndef CONFIG_IVTS_FAKE_SLEEP_ON_USB
+#define CONFIG_IVTS_FAKE_SLEEP_ON_USB 1 /**< Test-only application setting used by host fixtures. */
+#endif

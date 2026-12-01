@@ -1,3 +1,10 @@
+/**
+ * @file outbox_sleep_fixture.c
+ * @brief Check control delivery and location timeouts against the app sleep gates.
+ *
+ * The host thread owns mock publisher results, time, commands and telemetry. It calls the real
+ * outbox and FSM synchronously; pending transport ownership must survive a command timeout.
+ */
 #include <assert.h>
 #include <string.h>
 #include "app_internal.h"
@@ -10,15 +17,15 @@
 #include "session/session_tracker.h"
 #include "session/telemetry.h"
 
-static uint64_t s_now_ms = 1u;
+static uint64_t s_now_ms = 1u; /**< Scenario-owned monotonic time in milliseconds. */
 static bool s_link_up = true;
-static uint32_t s_modem_tx_id;
+static uint32_t s_modem_tx_id; /**< In-flight publication correlation ID; zero denotes an idle mock modem. */
 static unsigned s_publish_count;
 static unsigned s_receipt_writes;
-static const char *s_command_json;
-static const char *s_ack_status;
-static const char *s_ack_reason;
-static ivts_telemetry_t s_telemetry;
+static const char *s_command_json; /**< Borrowed inbound command JSON, consumed once by the modem substitute. */
+static const char *s_ack_status; /**< Borrowed completion status captured by the publish substitute. */
+static const char *s_ack_reason; /**< Borrowed optional failure reason captured by the publish substitute. */
+static ivts_telemetry_t s_telemetry; /**< Mutable fixture-owned sensor and device view borrowed by real app modules. */
 
 uint64_t app_now(void) { return s_now_ms; }
 bool app_link_is_broker_up(void) { return s_link_up; }
@@ -33,10 +40,14 @@ ivts_err_t modem_publish(modem_topic_t topic, const char *payload, size_t len, u
     return IVTS_OK;
 }
 
+/** @brief Deliver a chosen transaction result to the real publisher and its ACK callback. */
 static void dispatch_result(uint32_t tx_id, bool ok)
 {
-    if (s_modem_tx_id == tx_id) { s_modem_tx_id = 0; }
-    ivts_event_t event = { .type = IVTS_EV_MQTT_ACK };
+    if (s_modem_tx_id == tx_id)
+    {
+        s_modem_tx_id = 0;
+    }
+    ivts_event_t event = {.type = IVTS_EV_MQTT_ACK};
     event.u.mqtt_ack.tx_id = tx_id;
     event.u.mqtt_ack.ok = ok ? 1u : 0u;
     app_publisher_on_ack(&event);
@@ -48,10 +59,7 @@ bool app_messages_publish_event(const char *event_code)
     return app_publisher_send(APP_MSG_EVENT, MODEM_TOPIC_EVENTS, event_code, strlen(event_code));
 }
 
-bool app_messages_publish_location(void)
-{
-    return app_publisher_send(APP_MSG_LOCATION, MODEM_TOPIC_RAWDATA, "{}", 2u);
-}
+bool app_messages_publish_location(void) { return app_publisher_send(APP_MSG_LOCATION, MODEM_TOPIC_RAWDATA, "{}", 2u); }
 
 bool app_messages_publish_command_ack(const char *id, const char *status, const char *reason)
 {
@@ -63,7 +71,10 @@ bool app_messages_publish_command_ack(const char *id, const char *status, const 
 
 ivts_err_t modem_cmd_take(char *out, size_t cap, size_t *len)
 {
-    if (s_command_json == NULL) { return IVTS_ERR_NOT_FOUND; }
+    if (s_command_json == NULL)
+    {
+        return IVTS_ERR_NOT_FOUND;
+    }
     *len = strlen(s_command_json);
     assert(*len < cap);
     memcpy(out, s_command_json, *len + 1u);
@@ -95,7 +106,11 @@ bool app_device_tracking_enabled(void) { return true; }
 void app_device_set_tracking_enabled(bool enabled) { (void)enabled; }
 void app_messages_publish_motion_alarm(const ivts_motion_alarm_t *alarm) { (void)alarm; }
 void app_messages_publish_fw_report(void) {}
-bool app_messages_publish_status(bool heartbeat) { (void)heartbeat; return false; }
+bool app_messages_publish_status(bool heartbeat)
+{
+    (void)heartbeat;
+    return false;
+}
 uint64_t app_messages_publish_session_boundary(const ivts_session_boundary_t *boundary)
 {
     (void)boundary;
@@ -114,33 +129,59 @@ bool app_session_assign(uint32_t local_key, const char *boot_id, uint64_t canoni
     *active_changed = false;
     return false;
 }
-ivts_err_t app_records_tracking_save(bool enabled) { (void)enabled; return IVTS_OK; }
+ivts_err_t app_records_tracking_save(bool enabled)
+{
+    (void)enabled;
+    return IVTS_OK;
+}
 
 void cmd_restart_init(void) {}
 void cmd_restart_tick(uint64_t now_ms) { (void)now_ms; }
 void cmd_restart_on_checkpoint(uint64_t now_ms) { (void)now_ms; }
 void cmd_restart_on_ack(void) {}
 bool cmd_restart_is_scheduled(void) { return false; }
-const char *cmd_ota_handle(const cmd_envelope_t *command) { (void)command; return "unused"; }
-const char *cmd_config_handle(const cmd_envelope_t *command) { (void)command; return "unused"; }
-const char *cmd_reboot_handle(const cmd_envelope_t *command) { (void)command; return "unused"; }
-const char *cmd_rollback_handle(const cmd_envelope_t *command) { (void)command; return "unused"; }
+const char *cmd_ota_handle(const cmd_envelope_t *command)
+{
+    (void)command;
+    return "unused";
+}
+const char *cmd_config_handle(const cmd_envelope_t *command)
+{
+    (void)command;
+    return "unused";
+}
+const char *cmd_reboot_handle(const cmd_envelope_t *command)
+{
+    (void)command;
+    return "unused";
+}
+const char *cmd_rollback_handle(const cmd_envelope_t *command)
+{
+    (void)command;
+    return "unused";
+}
 
+/** @brief Step a parked FSM with current pending work and return whether it requests sleep. */
 static bool parked_wants_sleep(ivts_fsm_t *fsm)
 {
-    const ivts_fsm_cfg_t cfg = { .parked_settle_ms = PARKED_SETTLE_MS, .awake_max_ms = AWAKE_MAX_MS };
+    const ivts_fsm_cfg_t cfg = {.parked_settle_ms = PARKED_SETTLE_MS, .awake_max_ms = AWAKE_MAX_MS};
     const ivts_fsm_in_t in = {
-        .now = s_now_ms, .ignition = IVTS_IGN_OFF, .link_up = s_link_up, .link_expected = true,
-        .publish_idle = !app_publisher_is_busy(), .control_pending = app_outbox_has_unsent_control(),
+        .now = s_now_ms,
+        .ignition = IVTS_IGN_OFF,
+        .link_up = s_link_up,
+        .link_expected = true,
+        .publish_idle = !app_publisher_is_busy(),
+        .control_pending = app_outbox_has_unsent_control(),
     };
     ivts_fsm_out_t out;
     ivts_fsm_step(fsm, &cfg, &in, &out);
     return (out.actions & IVTS_ACT_SLEEP) != 0u;
 }
 
+/** @brief Check failed event publication remains pending and prevents early sleep while online. */
 static void check_event(void)
 {
-    ivts_fsm_t fsm = { .state = IVTS_ST_PARKED, .status_sent = true };
+    ivts_fsm_t fsm = {.state = IVTS_ST_PARKED, .status_sent = true};
     s_now_ms = PARKED_SETTLE_MS;
     assert(!app_outbox_has_unsent_control());
     app_outbox_request_event("config_corrupt");
@@ -158,9 +199,10 @@ static void check_event(void)
     assert(parked_wants_sleep(&fsm));
 }
 
+/** @brief Check that unavailable broker delivery preserves intent without preventing offline sleep. */
 static void check_offline(void)
 {
-    ivts_fsm_t fsm = { .state = IVTS_ST_PARKED, .status_sent = true };
+    ivts_fsm_t fsm = {.state = IVTS_ST_PARKED, .status_sent = true};
     s_link_up = false;
     app_outbox_request_event("config_corrupt");
     s_now_ms = AWAKE_MAX_MS - 1u;
@@ -171,6 +213,7 @@ static void check_offline(void)
     assert(parked_wants_sleep(&fsm));
 }
 
+/** @brief Check timeout before or after a modem result without prematurely releasing publisher ownership. */
 static void check_location_timeout(bool result_before_tick)
 {
     const uint64_t deadline_at_ms = s_now_ms + LOCATION_TIMEOUT_MS;
@@ -188,12 +231,16 @@ static void check_location_timeout(bool result_before_tick)
 
     s_now_ms = deadline_at_ms;
     s_telemetry.gnss.fix_valid = false;
-    if (result_before_tick) { dispatch_result(location_tx_id, true); }
+    if (result_before_tick)
+    {
+        dispatch_result(location_tx_id, true);
+    }
     app_cmd_tick();
     assert(!app_cmd_needs_gnss() && !app_cmd_blocks_sleep() && app_cmd_pending());
     assert(s_ack_status != NULL && strcmp(s_ack_status, "failed") == 0);
     assert(s_ack_reason != NULL && strcmp(s_ack_reason, "location_publish_timeout") == 0);
-    if (!result_before_tick) {
+    if (!result_before_tick)
+    {
         assert(s_publish_count == 1u && app_publisher_is_busy());
         s_now_ms++;
         dispatch_result(location_tx_id, true);
@@ -218,10 +265,25 @@ int main(int argc, char **argv)
     };
     assert(argc == 2);
     app_publisher_set_ack_handlers(handlers);
-    if (strcmp(argv[1], "event") == 0) { check_event(); }
-    else if (strcmp(argv[1], "offline") == 0) { check_offline(); }
-    else if (strcmp(argv[1], "location-pending") == 0) { check_location_timeout(false); }
-    else if (strcmp(argv[1], "location-ack-first") == 0) { check_location_timeout(true); }
-    else { assert(false); }
+    if (strcmp(argv[1], "event") == 0)
+    {
+        check_event();
+    }
+    else if (strcmp(argv[1], "offline") == 0)
+    {
+        check_offline();
+    }
+    else if (strcmp(argv[1], "location-pending") == 0)
+    {
+        check_location_timeout(false);
+    }
+    else if (strcmp(argv[1], "location-ack-first") == 0)
+    {
+        check_location_timeout(true);
+    }
+    else
+    {
+        assert(false);
+    }
     return 0;
 }

@@ -42,5 +42,8 @@ class Commands(unittest.TestCase):
     def test_json_and_command_validation(self):
         self.run_case("validation")
 
+    def test_tracking_period_ms_and_legacy_seconds(self):
+        self.run_case("tracking_period")
+
     def run_case(self, case):
         subprocess.run([self.executable, case], check=True, timeout=5)

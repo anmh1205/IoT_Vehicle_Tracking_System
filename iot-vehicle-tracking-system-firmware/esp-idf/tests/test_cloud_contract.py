@@ -32,7 +32,12 @@ class CloudContract(unittest.TestCase):
         self.assertEqual(live["data"]["latitude"], 0)
         self.assertEqual(live["data"]["speed"], 36)
         self.assertEqual(live["data"]["vehicle_battery"], 13.52)
+        self.assertEqual(live["data"]["imu_accel_delta_mps2"], 3.25)
+        self.assertEqual(legacy["data"]["imu_accel_delta_mps2"], 0)
         self.assertEqual(live["diagnostics"]["signals"]["rpm"], 0)
+        for payload in (live, replay):
+            self.assertEqual(payload["diagnostics"]["gnss"]["sample_age_ms"], 480)
+            self.assertEqual(payload["diagnostics"]["quality"]["sample_age_ms"], 120)
         self.assertEqual(live["diagnostics"]["readiness"]["misfire"], "incomplete")
         self.assertEqual(live["diagnostics"]["dtc"]["stored"][0], "P0171")
         self.assertEqual(live["state"]["vehicle_state"], "MOVING_ON")

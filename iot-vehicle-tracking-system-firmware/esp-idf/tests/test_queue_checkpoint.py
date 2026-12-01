@@ -19,9 +19,9 @@ def executable(tmp_path_factory):
         executable,
         [tests / "queue_checkpoint_fixture.c", storage / "src/storage_task.c",
          *sorted((storage / "src/queue").glob("*.c")),
-         CORE / "src/base/crc32.c", PLATFORM / "src/platform.c"],
-        ["-D_POSIX_C_SOURCE=200809L", '-DSD_MOUNT="sd"', "-DBaseType_t=int",
-         "-I", tests / "stubs/queue_checkpoint", "-I", tests / "stubs",
+         CORE / "src/base/crc32.c", CORE / "src/base/str.c", CORE / "src/model/record.c",
+         PLATFORM / "src/platform.c"],
+        ["-D_POSIX_C_SOURCE=200809L", '-DSD_MOUNT="sd"', "-I", tests / "stubs",
          "-I", PLATFORM / "include", "-I", storage / "include", "-I", storage / "src",
          "-ffunction-sections", "-Wl,--gc-sections,--wrap=fopen,--wrap=fwrite,"
          "--wrap=fflush,--wrap=fsync,--wrap=fclose"],
@@ -60,3 +60,8 @@ def test_checkpoint_io_error_blocks_recovery(executable, tmp_path):
 
 def test_degraded_storage_rejects_pop_without_locking(executable, tmp_path):
     run_case(executable, tmp_path, "degraded")
+
+
+@pytest.mark.parametrize("case", ["append_short_write", "append_close_error", "append_terminal_error"])
+def test_append_retries_preserve_pending_count_and_disk_records(executable, tmp_path, case):
+    run_case(executable, tmp_path, case)
