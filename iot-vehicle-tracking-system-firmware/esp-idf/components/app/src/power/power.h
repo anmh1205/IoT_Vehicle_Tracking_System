@@ -14,10 +14,17 @@
 #include "ivts_core/fsm/state.h"
 
 /**
+ * @brief Remember a dispatched board motion event for the final sleep check.
+ * @param motion_seq Sequence carried by the dispatched event, scoped to the current boot.
+ * @note Context: App task. Non-blocking.
+ */
+void app_sleep_on_motion(uint32_t motion_seq);
+
+/**
  * @brief Start handling an FSM sleep request.
  *
- * Simulated sleep updates telemetry and returns. For real sleep, request BLE shutdown and check or request
- * modem shutdown. If the modem must stop, copy the request for app_sleep_poll() with an 8000 ms deadline.
+ * All modes stop BLE, GNSS and the modem link. If the modem must stop, copy the request for
+ * app_sleep_poll() with an 8000 ms deadline. Simulated sleep keeps the board task running.
  *
  * @param out Non-null FSM sleep output. Copied by value when radio shutdown is pending.
  * @param[in,out] fsm Non-null caller-owned FSM updated when sleep aborts or returns.
@@ -28,8 +35,14 @@
  * the
  * timer for the requested duration in seconds. Deep sleep resumes execution through startup.
  */
-void app_sleep_enter(const ivts_fsm_out_t *out, ivts_fsm_t *fsm, ivts_axes_t *axes,
-                     const ivts_axes_cfg_t *axes_cfg);
+void app_sleep_enter(const ivts_fsm_out_t *out, ivts_fsm_t *fsm, ivts_axes_t *axes, const ivts_axes_cfg_t *axes_cfg);
+
+/**
+ * @brief Resume telemetry and link after the FSM has recorded a simulated wake.
+ * @param fsm Caller-owned FSM, already in IVTS_ST_CHECK_IGN with the observed wake reason.
+ * @note Context: App task. Non-blocking.
+ */
+void app_sleep_resume_simulated(ivts_fsm_t *fsm);
 /**
  * @brief Advance an outstanding radio shutdown and sleep request.
  *

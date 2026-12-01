@@ -9,7 +9,7 @@
 #include "app_internal.h"
 
 /* Startup restores this counter. The app task owns it thereafter without a lock. */
-static uint32_t s_sequence;
+static uint32_t s_sequence; /**< Last allocated sequence within the retained boot identity. */
 
 uint32_t app_msg_seq_next(void) { return ++s_sequence; }
 uint32_t app_msg_seq_current(void) { return s_sequence; }

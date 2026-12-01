@@ -118,6 +118,15 @@ bool app_link_update(ivts_link_t link);
 bool app_link_is_broker_up(void);
 
 /**
+ * @brief Invalidate the cached GNSS request after the modem accepts a shutdown request.
+ *
+ * Shutdown can drop modem demand even when GNSS-off was rejected. The next apply call resends current demand.
+ *
+ * @note Context: App task. Blocking: non-blocking.
+ */
+void app_gnss_arbiter_invalidate(void);
+
+/**
  * @brief Combine FSM and command demand into a modem GNSS power request.
  *
  * The FSM request persists until an action changes it. A rejected modem request leaves the last accepted
@@ -129,3 +138,9 @@ bool app_link_is_broker_up(void);
  * @note Context: App task. Blocking: non-blocking.
  */
 void app_gnss_arbiter_apply(uint32_t actions, bool command_requests_gnss);
+/**
+ * @brief Reconcile driving GNSS poll demand with the current app configuration.
+ * @param driving True when the FSM is driving and ignition is on.
+ * @note Context: App task. Non-blocking. Queue rejection is retried on the next tick.
+ */
+void app_gnss_arbiter_set_period(bool driving);

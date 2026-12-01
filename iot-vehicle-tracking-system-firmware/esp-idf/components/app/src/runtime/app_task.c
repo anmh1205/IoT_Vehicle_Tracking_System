@@ -29,11 +29,11 @@
 #include "ivts_core/model/status.h"
 #include "modem/modem.h"
 
-#define APP_QUEUE_LEN   32     /**< Capacity in by-value events. */
+#define APP_QUEUE_LEN 32 /**< Capacity in by-value events. */
 
 /* Startup creates the queue before producers run. The app task consumes it and producers count drops atomically. */
-static QueueHandle_t s_event_queue;
-static _Atomic uint32_t s_drops;
+static QueueHandle_t s_event_queue; /**< Queue handle published during startup and consumed by the owning worker. */
+static _Atomic uint32_t s_drops; /**< Atomic total of events rejected by the full app queue. */
 
 /**
  * @brief Copy an event into the app queue without waiting.
@@ -44,7 +44,8 @@ static _Atomic uint32_t s_drops;
 static ivts_err_t sink_fn(void *ctx, const ivts_event_t *ev)
 {
     (void)ctx;
-    if (xQueueSend(s_event_queue, ev, 0) == pdTRUE) {
+    if (xQueueSend(s_event_queue, ev, 0) == pdTRUE)
+    {
         return IVTS_OK;
     }
     atomic_fetch_add_explicit(&s_drops, 1u, memory_order_relaxed);
@@ -57,10 +58,7 @@ bool app_events_init(void)
     return s_event_queue != NULL;
 }
 
-ivts_sink_t app_events_sink(void)
-{
-    return (ivts_sink_t){ .fn = sink_fn, .ctx = NULL };
-}
+ivts_sink_t app_events_sink(void) { return (ivts_sink_t){.fn = sink_fn, .ctx = NULL}; }
 
 bool app_events_receive(ivts_event_t *ev, uint32_t timeout_ms)
 {
@@ -69,6 +67,7 @@ bool app_events_receive(ivts_event_t *ev, uint32_t timeout_ms)
 
 uint32_t app_events_drops(void) { return atomic_load_explicit(&s_drops, memory_order_relaxed); }
 
+/** @brief Drain events and coordinate app-owned FSM, telemetry, sleep and periodic services. */
 static void app_task_run(void *arg);
 
 bool app_task_start(uint32_t stack_bytes, uint8_t priority)
@@ -81,7 +80,7 @@ bool app_task_start(uint32_t stack_bytes, uint8_t priority)
  */
 
 #if CONFIG_IVTS_DIAG_STACK_LOG
-#define MAX_TASKS 24   /**< Maximum task records per diagnostics sample. */
+#define MAX_TASKS 24 /**< Maximum task records per diagnostics sample. */
 
 /**
  * @brief Log per-task stack high-water marks and heap capacity every 60 seconds.
@@ -92,14 +91,22 @@ bool app_task_start(uint32_t stack_bytes, uint8_t priority)
 static void app_diag_tick(uint64_t now_ms)
 {
     static uint64_t next;
-    if (now_ms < next) { return; }
+    if (now_ms < next)
+    {
+        return;
+    }
     next = now_ms + DIAG_PERIOD_MS;
-    static TaskStatus_t st[MAX_TASKS];             /* Use static storage for the sample table to preserve app stack space. */
+    static TaskStatus_t st[MAX_TASKS]; /* Use static storage for the sample table to preserve app stack space. */
     UBaseType_t n = uxTaskGetSystemState(st, MAX_TASKS, NULL);
-    if (n == 0u) { IVTS_LOGW("sys", "diag result=too_many_tasks max=%d", MAX_TASKS); return; }
-    for (UBaseType_t i = 0; i < n; i++) {
-        IVTS_LOGI("sys", "diag task=%s prio=%u stack_free=%uB", st[i].pcTaskName,
-                  (unsigned)st[i].uxBasePriority, (unsigned)st[i].usStackHighWaterMark);
+    if (n == 0u)
+    {
+        IVTS_LOGW("sys", "diag result=too_many_tasks max=%d", MAX_TASKS);
+        return;
+    }
+    for (UBaseType_t i = 0; i < n; i++)
+    {
+        IVTS_LOGI("sys", "diag task=%s prio=%u stack_free=%uB", st[i].pcTaskName, (unsigned)st[i].uxBasePriority,
+                  (unsigned)st[i].usStackHighWaterMark);
     }
     IVTS_LOGI("sys", "diag heap_free=%uB heap_min=%uB heap_largest=%uB",
               (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
@@ -112,10 +119,10 @@ static void app_diag_tick(uint64_t now_ms) { (void)now_ms; }
 #endif
 
 /* Startup installs policy. The app task then owns the axes, FSM and policy without a lock. */
-static ivts_axes_t s_axes;
-static ivts_axes_cfg_t s_axes_cfg;
-static ivts_fsm_t s_fsm;
-static ivts_fsm_cfg_t s_fsm_cfg;
+static ivts_axes_t s_axes; /**< App-task-owned ignition and motion inference state. */
+static ivts_axes_cfg_t s_axes_cfg; /**< Axes thresholds copied at startup and on app configuration changes. */
+static ivts_fsm_t s_fsm; /**< App-task-owned transition, scheduling and wake state. */
+static ivts_fsm_cfg_t s_fsm_cfg; /**< FSM policy copied at startup and on app configuration changes. */
 
 void app_task_set_config(const ivts_axes_cfg_t *axes_cfg, const ivts_fsm_cfg_t *fsm_cfg)
 {
@@ -126,7 +133,8 @@ void app_task_set_config(const ivts_axes_cfg_t *axes_cfg, const ivts_fsm_cfg_t *
 void app_task_on_power_sample(uint16_t vehicle_mv)
 {
     ivts_ignition_t before = s_axes.ign;
-    if (ivts_axes_on_power(&s_axes, &s_axes_cfg, vehicle_mv, app_now())) {
+    if (ivts_axes_on_power(&s_axes, &s_axes_cfg, vehicle_mv, app_now()))
+    {
         IVTS_LOGI(APP_TAG, "ignition %s -> %s vehicle=%u.%02uV", ivts_ignition_name(before),
                   ivts_ignition_name(s_axes.ign), (unsigned)(vehicle_mv / 1000u), (unsigned)(vehicle_mv % 1000u / 10u));
     }
@@ -136,7 +144,8 @@ void app_task_on_motion(void)
 {
     ivts_motion_t before = s_axes.motion;
     (void)ivts_axes_on_motion(&s_axes, app_now());
-    if (s_axes.motion != before) {
+    if (s_axes.motion != before)
+    {
         IVTS_LOGI(APP_TAG, "motion %s -> %s", ivts_motion_name(before), ivts_motion_name(s_axes.motion));
     }
 }
@@ -151,11 +160,12 @@ void app_task_on_motion(void)
 static void log_status(bool full)
 {
     bool trusted = false;
+    uint64_t now_ms = app_now();
     ivts_status_view_t view = {
         .telemetry = app_telemetry_view(),
         .fsm = s_fsm.state,
         .link = modem_link_state(),
-        .uptime_ms = app_now(),
+        .uptime_ms = now_ms,
         .queue_pending = storage_queue_count(),
         .event_drops = app_events_drops(),
         .cmd_drops = modem_cmd_dropped(),
@@ -166,22 +176,28 @@ static void log_status(bool full)
         .queue_unflushed = storage_queue_has_unflushed_push(),
         .ota_active = app_fw_update_in_progress(),
         .tracking_enabled = app_device_tracking_enabled(),
+        .raw_rate_per_min = full ? app_messages_get_raw_rate(now_ms) : 0u,
     };
     view.utc_unix_ms = app_clock_unix_ms_or_zero(&trusted);
     view.rtc_trusted = trusted;
     char line[200];
     int last = full ? IVTS_STATUS_COUNT : IVTS_STATUS_CORE + 1;
-    for (int group = IVTS_STATUS_CORE; group < last; group++) {
+    for (int group = IVTS_STATUS_CORE; group < last; group++)
+    {
         (void)ivts_status_format(&view, (ivts_status_group_t)group, line, sizeof line);
         IVTS_LOGI(APP_TAG, "%s", line);
     }
 }
 
+/** @brief Emit full status when the configured period expires, or do nothing when disabled. */
 static void app_status_tick(uint64_t now_ms)
 {
 #if CONFIG_IVTS_LOG_STATUS_PERIOD_S > 0
     static uint64_t next;
-    if (now_ms < next) { return; }
+    if (now_ms < next)
+    {
+        return;
+    }
     next = now_ms + (uint64_t)CONFIG_IVTS_LOG_STATUS_PERIOD_S * 1000u;
     log_status(true);
 #else
@@ -190,26 +206,43 @@ static void app_status_tick(uint64_t now_ms)
 }
 
 /** @brief Wait for one event, then drain queued events without waiting between receives. */
-static void drain_events(void)
+static void drain_events(uint32_t wait_ms)
 {
     /* Drain available samples before running timed policy on the latest app observations. */
-    if (app_dispatch_next(APP_TICK_MS)) {
-        while (app_dispatch_next(0)) {}
+    if (app_dispatch_next(wait_ms))
+    {
+        while (app_dispatch_next(0))
+        {
+        }
     }
 }
 
+/** @brief Refresh app observations and service commands and sessions while awake. */
 static void run_periodic_services(uint64_t now)
 {
-    app_dispatch_refresh_link();
-    app_publisher_poll();
-    app_fw_update_poll(now);
+    bool sleeping = s_fsm.state == IVTS_ST_SLEEP;
+    if (!sleeping)
+    {
+        app_dispatch_refresh_link();
+        app_publisher_poll();
+        app_fw_update_poll(now);
+    }
     app_telemetry_set_axes(&s_axes);
     app_telemetry_refresh(now);
-    app_cmd_handle();
-    app_cmd_tick();
+    if (!sleeping)
+    {
+        app_cmd_handle();
+        app_cmd_tick();
+    }
 
-    if (ivts_axes_tick(&s_axes, &s_axes_cfg, now)) { app_telemetry_set_axes(&s_axes); }
-    if (app_device_is_provisioned()) { app_session_tick(s_axes.ign, app_device_tracking_enabled(), app_device_boot_id()); }
+    if (ivts_axes_tick(&s_axes, &s_axes_cfg, now))
+    {
+        app_telemetry_set_axes(&s_axes);
+    }
+    if (!sleeping && app_device_is_provisioned())
+    {
+        app_session_tick(s_axes.ign, app_device_tracking_enabled(), app_device_boot_id());
+    }
 }
 
 /** @brief Gather the observations and pending work that inform FSM sleep and publish decisions. */
@@ -217,60 +250,88 @@ static ivts_fsm_in_t collect_fsm_input(uint64_t now)
 {
     bool linked = app_link_is_broker_up();
     return (ivts_fsm_in_t){
-        .now = now, .ignition = s_axes.ign, .motion = s_axes.motion, .wake = s_fsm.wake,
+        .now = now,
+        .ignition = s_axes.ign,
+        .motion = s_axes.motion,
+        .wake = s_fsm.wake,
         .link_up = linked,
         .link_expected = app_device_is_provisioned(),
         .publish_idle = !app_publisher_is_busy() && !storage_queue_has_unflushed_push(),
         .control_pending = app_outbox_has_unsent_control() || app_cmd_pending(),
         .offline_record_count = storage_queue_count(),
-        .ota_active = app_fw_update_in_progress() ||
-                      app_cmd_blocks_sleep(),
+        .ota_active = app_fw_update_in_progress() || app_cmd_blocks_sleep(),
+#if CONFIG_IVTS_FAKE_SLEEP_ON_USB
+        .usb_connected = board_usb_is_connected(),
+#endif
     };
 }
 
+/** @brief Log transitions and sleep reasons, and latch a durable motion alarm on ALARM entry. */
 static void apply_fsm_transition(const ivts_fsm_out_t *out, ivts_fsm_state_t before)
 {
-    if (out->changed) {
+    if (out->changed)
+    {
         IVTS_LOGI(APP_TAG, "state %s -> %s ign=%s motion=%s link=%s", ivts_fsm_state_name(before),
                   ivts_fsm_state_name(s_fsm.state), ivts_ignition_name(s_axes.ign), ivts_motion_name(s_axes.motion),
                   ivts_link_name(modem_link_state()));
-        if (out->actions & IVTS_ACT_SLEEP) {
-            IVTS_LOGI(APP_TAG, "state action=sleep mode=%s duration=%lus", ivts_sleep_mode_name(out->sleep_mode),
+        if (out->actions & IVTS_ACT_SLEEP)
+        {
+            const char *reason =
+                out->sleep_mode == IVTS_SLEEP_FAKE ? (!s_fsm_cfg.sleep_enabled ? "config" : "usb") : "policy";
+#if CONFIG_IVTS_FORCE_FAKE_SLEEP
+            reason = "forced";
+#endif
+            IVTS_LOGI(APP_TAG, "sleep mode=%s reason=%s duration=%lus", ivts_sleep_mode_name(out->sleep_mode), reason,
                       (unsigned long)out->sleep_s);
         }
-        if (s_fsm.state == IVTS_ST_ALARM) { app_alarm_latch(app_device_is_provisioned(), app_device_boot_id()); }
+        if (s_fsm.state == IVTS_ST_ALARM)
+        {
+            app_alarm_latch(app_device_is_provisioned(), app_device_boot_id());
+        }
     }
 }
 
 /** @brief Report OTA activity or FSM state while retaining an unchanged sleep mode. */
 static void refresh_device_state(bool changed)
 {
-    if (app_fw_update_in_progress()) {
+    if (app_fw_update_in_progress())
+    {
         app_telemetry_set_device(IVTS_DEV_OTA, IVTS_SLEEP_NONE);
-    } else if (changed || s_fsm.state != IVTS_ST_SLEEP) {
+    }
+    else if (changed || s_fsm.state != IVTS_ST_SLEEP)
+    {
         app_telemetry_set_device(ivts_fsm_device_state(s_fsm.state), IVTS_SLEEP_NONE);
     }
 }
 
+/** @brief Drain events and coordinate app-owned FSM, telemetry, sleep and periodic services. */
 static void app_task_run(void *arg)
 {
     (void)arg;
     board_wake_t bw = board_wake_cause();
-    ivts_wake_t wake = (bw == BOARD_WAKE_IMU) ? IVTS_WAKE_MOTION
-                     : (bw == BOARD_WAKE_TIMER) ? IVTS_WAKE_TIMER : IVTS_WAKE_POWER_ON;
+    ivts_wake_t wake = (bw == BOARD_WAKE_IMU)     ? IVTS_WAKE_MOTION
+                       : (bw == BOARD_WAKE_TIMER) ? IVTS_WAKE_TIMER
+                                                  : IVTS_WAKE_POWER_ON;
     ivts_axes_init(&s_axes);
     ivts_fsm_init(&s_fsm, app_now(), wake);
-    uint64_t next_tick = 0;
+    uint64_t next_tick_at_ms = app_now() + APP_TICK_MS;
 
     /* Continue waiting for and draining events while the FSM is in simulated sleep. */
-    while (true) {
-        drain_events();
+    while (true)
+    {
+        uint64_t before_wait_ms = app_now();
+        uint32_t wait_ms = before_wait_ms < next_tick_at_ms ? (uint32_t)(next_tick_at_ms - before_wait_ms) : 0u;
+        drain_events(wait_ms);
         uint64_t now = app_now();
-        if (now < next_tick) { continue; }
-        next_tick = now + APP_TICK_MS;
+        if (now < next_tick_at_ms)
+        {
+            continue;
+        }
+        next_tick_at_ms = now + APP_TICK_MS - (now - next_tick_at_ms) % APP_TICK_MS;
 
         /* During modem shutdown keep ACK recovery active while ordinary FSM effects are paused. */
-        if (app_sleep_poll(&s_fsm, &s_axes, &s_axes_cfg, now)) {
+        if (app_sleep_poll(&s_fsm, &s_axes, &s_axes_cfg, now))
+        {
             app_publisher_poll();
             app_led_pattern_tick(s_fsm.state, app_device_tracking_enabled(), now);
             app_diag_tick(now);
@@ -289,6 +350,9 @@ static void app_task_run(void *arg)
         app_fw_update_confirm_tick();
         app_diag_tick(now);
         app_status_tick(now);
-        if (out.changed) { log_status(false); }
+        if (out.changed)
+        {
+            log_status(false);
+        }
     }
 }

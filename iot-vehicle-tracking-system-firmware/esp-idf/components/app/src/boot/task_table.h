@@ -10,7 +10,8 @@
 #include <stdint.h>
 
 /** @brief Indices into the immutable app task specification. */
-typedef enum {
+typedef enum
+{
     APP_TASK_MODEM, /**< SIM7600 modem worker. */
     APP_TASK_RUNTIME, /**< App event consumer and FSM task. */
     APP_TASK_OBD, /**< BLE OBD link and polling worker. */
@@ -21,17 +22,20 @@ typedef enum {
 } app_task_id_t;
 
 /** @brief Immutable task creation settings shared by boot and wiring code. */
-typedef struct {
+typedef struct
+{
     uint8_t priority; /**< Scheduler priority passed to task creation. */
     uint32_t stack_bytes; /**< Stack allocation in bytes. */
 } app_task_spec_t;
 
 /** @brief Read-only task settings. Each including source has its own copy. */
 static const app_task_spec_t APP_TASKS[APP_TASK_COUNT] = {
+    // clang-format off
     [APP_TASK_MODEM]   = { .priority = 6, .stack_bytes = 6144 },
     [APP_TASK_RUNTIME] = { .priority = 5, .stack_bytes = 6144 },
     [APP_TASK_OBD]     = { .priority = 4, .stack_bytes = 4096 },
     [APP_TASK_STORAGE] = { .priority = 3, .stack_bytes = 5120 },
     [APP_TASK_OTA]     = { .priority = 3, .stack_bytes = 6144 },
     [APP_TASK_BOARD]   = { .priority = 2, .stack_bytes = 3072 },
+    // clang-format on
 };

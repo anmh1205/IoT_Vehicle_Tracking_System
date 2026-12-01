@@ -13,15 +13,20 @@
 #include "storage/storage.h"
 
 /** @brief JSON value types accepted by the editable policy map. */
-typedef enum { CMD_CONFIG_U16, /**< Unsigned 16-bit number. */ CMD_CONFIG_BOOL /**< JSON boolean. */ } cmd_config_kind_t;
+typedef enum
+{
+    CMD_CONFIG_U16, /**< Unsigned 16-bit number. */
+    CMD_CONFIG_BOOL /**< JSON boolean. */
+} cmd_config_kind_t;
 
 /** @brief Immutable policy field map read by the app task. */
-static const struct {
+static const struct
+{
     const char *key; /**< Static JSON field name. */
     cmd_config_kind_t kind; /**< Type used to parse and copy the field. */
     size_t offset; /**< Byte offset in the candidate configuration. */
 } k_policy_fields[] = {
-    { "tracking_interval_s",       CMD_CONFIG_U16,  offsetof(ivts_config_t, tracking_interval_s) },
+    // clang-format off
     { "heartbeat_interval_s",      CMD_CONFIG_U16,  offsetof(ivts_config_t, heartbeat_interval_s) },
     { "alarm_interval_s",          CMD_CONFIG_U16,  offsetof(ivts_config_t, alarm_interval_s) },
     { "alarm_timeout_s",           CMD_CONFIG_U16,  offsetof(ivts_config_t, alarm_timeout_s) },
@@ -30,20 +35,30 @@ static const struct {
     { "ignition_adc_threshold_mv", CMD_CONFIG_U16,  offsetof(ivts_config_t, ignition_adc_threshold_mv) },
     { "sleep_enabled",            CMD_CONFIG_BOOL, offsetof(ivts_config_t, sleep_enabled) },
     { "imu_wakeup_enabled",       CMD_CONFIG_BOOL, offsetof(ivts_config_t, imu_wakeup_enabled) },
+    // clang-format on
 };
 
 /** @brief Parse one mapped field before writing its typed value into the candidate. */
-static bool apply_policy_field(const ivts_json_obj_t *params, const char *key,
-                               cmd_config_kind_t kind, unsigned char *destination)
+static bool apply_policy_field(const ivts_json_obj_t *params, const char *key, cmd_config_kind_t kind,
+                               unsigned char *destination)
 {
-    if (kind == CMD_CONFIG_U16) {
+    if (kind == CMD_CONFIG_U16)
+    {
         uint64_t parsed;
-        if (!ivts_json_obj_get_u64(params, key, UINT16_MAX, &parsed)) { return false; }
+        if (!ivts_json_obj_get_u64(params, key, UINT16_MAX, &parsed))
+        {
+            return false;
+        }
         uint16_t value = (uint16_t)parsed;
         memcpy(destination, &value, sizeof value);
-    } else {
+    }
+    else
+    {
         bool value;
-        if (!ivts_json_obj_get_bool(params, key, &value)) { return false; }
+        if (!ivts_json_obj_get_bool(params, key, &value))
+        {
+            return false;
+        }
         memcpy(destination, &value, sizeof value);
     }
     return true;
@@ -53,17 +68,51 @@ const char *cmd_config_handle(const cmd_envelope_t *command)
 {
     ivts_config_t config = *app_device_config();
     bool present = false;
-    for (size_t i = 0; i < sizeof k_policy_fields / sizeof k_policy_fields[0]; i++) {
+    uint64_t period;
+    if (ivts_json_obj_has(&command->params, "tracking_interval_ms"))
+    {
+        if (!ivts_json_obj_get_u64(&command->params, "tracking_interval_ms", IVTS_CFG_TRACKING_MS_MAX, &period))
+        {
+            return "invalid_config";
+        }
+        config.tracking_interval_ms = (uint32_t)period;
+        config.tracking_source = IVTS_TRACKING_CONFIG;
+        present = true;
+    }
+    else if (ivts_json_obj_has(&command->params, "tracking_interval_s"))
+    {
+        if (!ivts_json_obj_get_u64(&command->params, "tracking_interval_s", IVTS_CFG_TRACKING_S_MAX, &period) ||
+            period < IVTS_CFG_TRACKING_S_MIN)
+        {
+            return "invalid_config";
+        }
+        config.tracking_interval_s = (uint16_t)period;
+        config.tracking_interval_ms = (uint32_t)period * 1000u;
+        config.tracking_source = IVTS_TRACKING_CONFIG;
+        present = true;
+    }
+    for (size_t i = 0; i < sizeof k_policy_fields / sizeof k_policy_fields[0]; i++)
+    {
         const char *key = k_policy_fields[i].key;
-        if (!ivts_json_obj_has(&command->params, key)) { continue; }
+        if (!ivts_json_obj_has(&command->params, key))
+        {
+            continue;
+        }
         if (!apply_policy_field(&command->params, key, k_policy_fields[i].kind,
-                                (unsigned char *)&config + k_policy_fields[i].offset)) {
+                                (unsigned char *)&config + k_policy_fields[i].offset))
+        {
             return "invalid_config";
         }
         present = true;
     }
-    if (!present || ivts_config_validate(&config, NULL, 0) != 0u) { return "invalid_config"; }
-    if (storage_config_save(&config) != IVTS_OK) { return "persist_failed"; }
+    if (!present || ivts_config_validate(&config, NULL, 0) != 0u)
+    {
+        return "invalid_config";
+    }
+    if (storage_config_save(&config) != IVTS_OK)
+    {
+        return "persist_failed";
+    }
     app_device_set_config(&config);
     return NULL;
 }

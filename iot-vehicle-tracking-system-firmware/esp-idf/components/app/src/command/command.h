@@ -20,6 +20,13 @@
  */
 void app_cmd_init(void);
 /**
+ * @brief Ensure an accepted OTA command has a durable deduplication receipt before removing its intent.
+ * @param id Borrowed command ID buffer of IVTS_CMD_ID_SIZE bytes.
+ * @return True when the receipt is durable. False leaves the caller free to retry.
+ * @note Context: App task. Synchronous NVS access with no explicit timeout.
+ */
+bool app_cmd_retain_receipt(const char *id);
+/**
  * @brief Take and handle at most one command from the modem FIFO.
  *
  * Leave the FIFO alone while a normal command owns the slot. A duplicate successful ID queues another ACK
@@ -90,7 +97,8 @@ void app_cmd_on_ack(bool ok);
 void app_cmd_on_location_ack(bool ok);
 
 /** @brief Per-dispatch envelope owned by the app task. The params view expires when parse buffers are reused. */
-typedef struct {
+typedef struct
+{
     char id[IVTS_CMD_ID_SIZE]; /**< Terminated ID, or empty when absent or unusable. */
     char name[32]; /**< Terminated command name when has_name is true. */
     ivts_json_obj_t params; /**< Borrowed view of the app task JSON text and token storage. */
@@ -100,7 +108,8 @@ typedef struct {
 } cmd_envelope_t;
 
 /** @brief Value returned to the command inbox after handler dispatch on the app task. */
-typedef struct {
+typedef struct
+{
     const char *reason; /**< Static failure reason, or NULL for success or accepted asynchronous work. */
     bool awaits_completion; /**< The handler reports the final result later. */
 } cmd_result_t;

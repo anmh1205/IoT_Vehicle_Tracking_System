@@ -85,3 +85,10 @@ const ivts_session_boundary_t *app_session_oldest_boundary(void);
  * @note Context: App task. Blocking: non-blocking.
  */
 const ivts_session_id_t *app_session_active_id(void);
+/**
+ * @brief Copy the newest boot identity from the restored active session and boundary outbox.
+ * @param[out] out Caller-owned destination, unchanged when the state has no identity.
+ * @return True when the state has a durable boot identity.
+ * @note Context: App startup after session restore. Non-blocking.
+ */
+bool app_session_boot_watermark(uint32_t *out);

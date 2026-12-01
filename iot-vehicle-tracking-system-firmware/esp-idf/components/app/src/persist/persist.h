@@ -14,6 +14,31 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/** @brief App-owned acceptance and, once terminal, the immutable firmware report and its identity. */
+typedef struct
+{
+    char command_id[IVTS_CMD_ID_SIZE]; /**< NUL-terminated command ID. Empty clears the intent. */
+    ivts_fw_status_t report; /**< Accepted job ID and target, or the full terminal snapshot. */
+    uint32_t boot_id; /**< Original boot ID for a retained terminal publication. */
+    uint32_t seq; /**< Original sequence for a retained terminal publication. */
+} ivts_ota_intent_t;
+
+/**
+ * @brief Read the OTA acceptance record, treating torn or invalid records as absent.
+ * @param[out] out Caller-owned destination. Cleared on failure.
+ * @note Context: Startup or app task. Synchronous NVS access with no explicit timeout.
+ * @return IVTS_OK on success; IVTS_ERR_NOT_FOUND for absent or rejected load records,
+ *         IVTS_ERR_INVALID_ARG for invalid storage arguments, or the translated storage error.
+ */
+ivts_err_t app_records_ota_intent_load(ivts_ota_intent_t *out);
+/**
+ * @brief Commit the acceptance or terminal report as one versioned and checksummed NVS blob.
+ * @param intent Caller-owned record borrowed for the call. A zeroed record clears the intent.
+ * @note Context: App task. Synchronous NVS access with no explicit timeout.
+ * @return IVTS_OK after commit, or the versioned storage writer's validation or NVS error.
+ */
+ivts_err_t app_records_ota_intent_save(const ivts_ota_intent_t *intent);
+
 /**
  * @brief Load retained OTA confirmation context.
  *

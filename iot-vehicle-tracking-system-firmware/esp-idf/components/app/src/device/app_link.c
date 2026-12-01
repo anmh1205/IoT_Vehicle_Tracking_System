@@ -9,16 +9,16 @@
 #include "device/device.h"
 
 /* The app task owns this snapshot. Dispatch samples the modem state separately. */
-static ivts_link_t s_link;
+static ivts_link_t s_link; /**< Last link observation owned by the app task. */
 
 bool app_link_update(ivts_link_t link)
 {
-    if (s_link == link) { return false; }
+    if (s_link == link)
+    {
+        return false;
+    }
     s_link = link;
     return true;
 }
 
-bool app_link_is_broker_up(void)
-{
-    return s_link == IVTS_LINK_BROKER_UP;
-}
+bool app_link_is_broker_up(void) { return s_link == IVTS_LINK_BROKER_UP; }

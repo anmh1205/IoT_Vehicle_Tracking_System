@@ -17,7 +17,8 @@
 void app_start(void)
 {
     const app_task_spec_t *task = &APP_TASKS[APP_TASK_RUNTIME];
-    if (!app_boot_init() || !app_task_start(task->stack_bytes, task->priority)) {
+    if (!app_boot_init() || !app_task_start(task->stack_bytes, task->priority))
+    {
         IVTS_LOGE(APP_TAG, "init result=fail action=restart delay=%ums", (unsigned)INIT_RESTART_DELAY_MS);
         platform_delay_ms(INIT_RESTART_DELAY_MS);
         platform_restart("init_failed");

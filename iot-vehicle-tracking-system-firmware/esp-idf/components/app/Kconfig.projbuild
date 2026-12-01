@@ -35,12 +35,39 @@ menu "IVTS"
     endmenu
 
     config IVTS_FORCE_FAKE_SLEEP
-        bool "Luôn dùng fake sleep khi kiểm thử qua USB"
+        bool "Always use simulated sleep"
         default n
         help
-            Giữ CPU, USB và các task hoạt động khi FSM vào trạng thái ngủ.
-            Tắt light sleep tự động và dùng fake sleep dù cấu hình NVS cho phép
-            ngủ thật. Hết kỳ heartbeat hoặc có nguồn thức thì FSM chạy tiếp.
+            Keep the CPU, USB and tasks running when the FSM enters sleep, even
+            if the stored device configuration permits real sleep. The shared
+            radio shutdown still runs. Resume on heartbeat expiry or a wake event.
+
+    config IVTS_FAKE_SLEEP_ON_USB
+        bool "Use simulated sleep while a USB host is connected"
+        default y
+        help
+            Sample USB Serial/JTAG host presence on every application FSM tick
+            and select simulated sleep while connected. Host SOF traffic is
+            required; power-only USB connections do not count. If detection is
+            unavailable, use the configured normal sleep policy. Disabling this
+            rule allows real sleep to disconnect the USB console and JTAG link.
+
+    config IVTS_MODEM_RETAIN_MAX_SLEEP_S
+        int "Maximum light or simulated sleep with modem retained (s, 0 disables)"
+        range 0 14400
+        default 300
+        help
+            Stop GNSS and disable modem RF while preserving modem power for short
+            sleeps. Deep sleep always powers the modem down.
+
+    config IVTS_CONFIRMED_V2_TRACKING_DEVICE_ID
+        string "Device ID with a confirmed migrated v2 1 s tracking interval"
+        default ""
+        help
+            Set only when this device's history confirms its v2 1000 ms value
+            came from the v1 migration and no later command set the same value.
+            An empty ID preserves ambiguous v2 values. Explicit v3 intervals
+            are preserved regardless of this setting.
 
     config IVTS_IGNITION_ON_HOLD_MS
         int "Debounce ignition OFF->ON (ms)"
@@ -86,7 +113,7 @@ menu "IVTS"
         int "Số đoạn offline queue tối đa"
         depends on IVTS_SD_ENABLE
         range 2 4096
-        default 256
+        default 512
     config IVTS_LOG_STATUS_PERIOD_S
         int "Chu kỳ in các dòng status lên UART (giây, 0 = tắt)"
         range 0 3600

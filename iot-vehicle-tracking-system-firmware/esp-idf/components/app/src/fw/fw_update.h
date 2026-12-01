@@ -15,12 +15,13 @@
 /**
  * @brief Restore firmware report and image confirmation state.
  *
- * Read the confirmation context and classify the running image as pending verification, a completed or rolled
- * back job, or ordinary startup. Mark the resulting report pending.
+ * Read the acceptance and confirmation records and classify the running image and job for reporting.
+ * @param retain_receipt Required app-task callback bound for the boot lifetime. It borrows a command ID
+ *        buffer of IVTS_CMD_ID_SIZE bytes and returns true when its receipt is durable.
  *
  * @note Context: Startup task. Blocking: synchronous NVS access with no timeout at this layer.
  */
-void app_fw_update_restore_at_boot(void);
+void app_fw_update_restore_at_boot(bool (*retain_receipt)(const char *id));
 /**
  * @brief Persist confirmation context before the OTA worker selects its boot partition.
  *
@@ -49,7 +50,7 @@ ivts_err_t app_fw_update_prepare_boot(const ivts_ota_cmd_t *cmd, const char *par
  *
  * @param now_ms Current monotonic uptime in milliseconds.
  *
- * @note Context: App task. Blocking: non-blocking.
+ * @note Context: App task. OTA record retries may wait on synchronous NVS access with no explicit timeout.
  */
 void app_fw_update_poll(uint64_t now_ms);
 /**
@@ -94,13 +95,13 @@ void app_fw_update_cancel_confirmation(void);
  *
  * Force bypasses the running-version and ignition checks. Voltage and update-state checks still apply.
  *
- * @param cmd Non-null validated manifest. The OTA worker owns a copy after acceptance.
- * @return NULL when the worker starts, or static reason already_running, unsafe_runtime_window, ota_busy or
- *     low_battery.
+ * @param command_id Non-null command ID borrowed for the call. Copied on acceptance.
+ * @param cmd Non-null validated manifest. The OTA worker owns a copy after it starts.
+ * @return NULL when durably accepted, or a static command failure reason.
  *
- * @note Context: App task. Blocking: synchronous task creation. The OTA worker handles the download.
+ * @note Context: App task. Synchronous NVS access and task creation with no explicit timeout.
  */
-const char *app_fw_update_try_start(const ivts_ota_cmd_t *cmd);
+const char *app_fw_update_try_start(const char *command_id, const ivts_ota_cmd_t *cmd);
 
 /**
  * @brief Check whether firmware reporting takes outbox priority.
@@ -121,6 +122,14 @@ bool app_fw_update_prioritizes_report(void);
  */
 bool app_fw_update_report_needs_publish(void);
 /**
+ * @brief Copy the original message identity for the committed terminal report.
+ * @param[out] boot_id Caller-owned output, unchanged without a terminal checkpoint.
+ * @param[out] seq Caller-owned output, unchanged without a terminal checkpoint.
+ * @return True when the publisher should reuse the retained identity.
+ * @note Context: App task. Non-blocking.
+ */
+bool app_fw_update_report_identity(uint32_t *boot_id, uint32_t *seq);
+/**
  * @brief Borrow the current firmware report.
  *
  * @return Read-only app-owned storage. Its contents may change at the next update-state transition.
@@ -140,11 +149,11 @@ void app_fw_update_report_sent(void);
  * @brief Apply the modem result for a firmware report.
  *
  * Requeue on failure. During confirmation, success counts as health evidence. Otherwise, when no newer report
- * is pending, success advances a scheduled reboot or checkpoints removal of the retained context.
+ * is pending, success advances a scheduled reboot or makes the retained records eligible for cleanup.
  *
  * @param ok True for a successful modem publish result, false for failure.
  *
- * @note Context: App task. Blocking: synchronous NVS access with no timeout at this layer.
+ * @note Context: App task. Non-blocking.
  */
 void app_fw_update_on_report_acked(bool ok);
 /**

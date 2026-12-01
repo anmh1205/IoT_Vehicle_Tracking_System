@@ -9,6 +9,7 @@
 #include "boot/boot.h"
 #include "app_internal.h"
 #include "board/board.h"
+#include "platform/log.h"
 #include "runtime/runtime.h"
 #include "sdkconfig.h"
 
@@ -26,7 +27,7 @@ void app_config_apply(const ivts_config_t *c)
         .motion_quiet_ms = MOTION_QUIET_MS,
     };
     const ivts_fsm_cfg_t fsm_cfg = {
-        .tracking_ms = (uint32_t)c->tracking_interval_s * 1000u,
+        .tracking_ms = c->tracking_interval_ms,
         .alarm_ms = (uint32_t)c->alarm_interval_s * 1000u,
         .alarm_timeout_ms = (uint32_t)c->alarm_timeout_s * 1000u,
         .heartbeat_s = c->heartbeat_interval_s,
@@ -39,4 +40,8 @@ void app_config_apply(const ivts_config_t *c)
         .deep_wake_on_motion = board_motion_deep_wake_capable(),
     };
     app_task_set_config(&axes_cfg, &fsm_cfg);
+    const char *source = c->tracking_source == IVTS_TRACKING_DEFAULT    ? "default"
+                         : c->tracking_source == IVTS_TRACKING_MIGRATED ? "migrated"
+                                                                        : "config";
+    IVTS_LOGI(APP_TAG, "tracking interval=%lums source=%s", (unsigned long)fsm_cfg.tracking_ms, source);
 }

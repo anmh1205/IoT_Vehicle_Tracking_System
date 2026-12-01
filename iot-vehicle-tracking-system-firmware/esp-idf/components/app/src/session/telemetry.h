@@ -62,9 +62,9 @@ const ivts_telemetry_t *app_telemetry_view(void);
  */
 void app_telemetry_set_device(ivts_device_state_t device, ivts_sleep_mode_t sleep);
 /**
- * @brief Clear the accumulated IMU acceleration peak after record capture.
+ * @brief Clear the last motion interrupt's observed IMU delta after record capture.
  *
- * Subsequent power and motion events contribute to the next peak.
+ * Only a subsequent motion event supplies another observed value. Power events never contribute.
  *
  * @note Context: App task. Blocking: non-blocking.
  */

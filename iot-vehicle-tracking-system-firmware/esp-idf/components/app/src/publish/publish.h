@@ -14,18 +14,19 @@
 #include "ivts_core/model/session.h"
 
 /** @brief Publish kind stored with the transaction ID for app-task ACK routing. */
-typedef enum {
-    APP_MSG_NONE = 0,     /**< No pending control message selected. */
-    APP_MSG_RAW_LIVE,     /**< Live telemetry sample. */
-    APP_MSG_RAW_REPLAY,   /**< Record read from the offline queue. */
-    APP_MSG_LOCATION,     /**< Location requested by a cloud command. */
-    APP_MSG_STATUS,       /**< Periodic device status. */
-    APP_MSG_BOUNDARY,     /**< Session-open or session-close boundary retained in NVS. */
-    APP_MSG_EVENT,        /**< Single device event, such as config_corrupt. */
-    APP_MSG_ALARM,        /**< Motion alarm retained in NVS. */
-    APP_MSG_FW,           /**< Firmware or OTA status report. */
-    APP_MSG_CMD_ACK,      /**< Acknowledgement of a cloud command. */
-    APP_MSG_COUNT,       /**< Number of publish kinds and ACK table entries. */
+typedef enum
+{
+    APP_MSG_NONE = 0, /**< No pending control message selected. */
+    APP_MSG_RAW_LIVE, /**< Live telemetry sample. */
+    APP_MSG_RAW_REPLAY, /**< Record read from the offline queue. */
+    APP_MSG_LOCATION, /**< Location requested by a cloud command. */
+    APP_MSG_STATUS, /**< Periodic device status. */
+    APP_MSG_BOUNDARY, /**< Session-open or session-close boundary retained in NVS. */
+    APP_MSG_EVENT, /**< Single device event, such as config_corrupt. */
+    APP_MSG_ALARM, /**< Motion alarm retained in NVS. */
+    APP_MSG_FW, /**< Firmware or OTA status report. */
+    APP_MSG_CMD_ACK, /**< Acknowledgement of a cloud command. */
+    APP_MSG_COUNT, /**< Number of publish kinds and ACK table entries. */
 } app_msg_kind_t;
 
 /**
@@ -54,7 +55,7 @@ void app_publisher_set_ack_handlers(const app_msg_ack_fn handlers[APP_MSG_COUNT]
  * @param kind Message kind above APP_MSG_NONE and below APP_MSG_COUNT, used for ACK routing.
  * @param topic Modem topic identifier from zero through MODEM_TOPIC_COUNT minus one.
  * @param payload Non-null payload containing at least len readable bytes.
- * @param len Number of payload bytes, from 1 through MODEM_PAYLOAD_MAX.
+ * @param len Number of payload bytes, within the modem limit for the topic.
  * @retval true when the modem accepts the payload.
  * @retval false if the broker is down, the app slot is occupied or submission fails.
  *
@@ -95,27 +96,34 @@ void app_publisher_poll(void);
 /**
  * @brief Capture and route a live RAW record.
  *
- * Consume the IMU peak at capture. Submit directly only with no pending boundary or offline backlog.
- * Otherwise
- * queue the encoded record for SD. A failed live ACK uses the same captured identity for fallback.
+ * Consume the IMU peak at capture. Submit directly only with an idle publisher and no pending boundary
+ * or offline backlog. On overlap, queue the outstanding live record ahead of the newer capture.
  *
  * @note Context: App task. Blocking: up to two RTC reads, each with a 100 ms I2C lock timeout and a 50 ms
  * transfer timeout, plus storage or modem mutex waits.
  */
 void app_messages_publish_live_record(void);
 /**
- * @brief Submit stored telemetry using its original message identity.
+ * @brief Return new scheduled RAW captures in the trailing 60 seconds.
  *
- * Build the payload from the stored record and current device credentials.
+ * Captures count once, whether sent live or offered to storage. Replay and
+ * on-demand locations do not add to the sampling rate.
  *
- * @param record Non-null decoded RAW record borrowed for encoding.
- * @retval true when the modem accepts the payload.
- * @retval false when encoding or submission fails.
- *
- * @note Context: App task. Blocking: may wait on the modem slot mutex without a timeout. MQTT completion is
- * asynchronous.
+ * @param now_ms Current monotonic uptime in milliseconds.
+ * @note Context: App task. Non-blocking. This expires entries in the app-owned window.
+ * @return Number of scheduled RAW captures in the trailing 60000 ms, including queued captures.
  */
-bool app_messages_publish_replay_record(const ivts_record_t *record);
+uint32_t app_messages_get_raw_rate(uint64_t now_ms);
+/**
+ * @brief Encode one stored RAW object with its original message identity and current credentials.
+ * @param record Decoded RAW record borrowed during encoding.
+ * @param[out] buf Caller-owned JSON buffer.
+ * @param cap Buffer capacity including NUL.
+ * @param[out] len Number of JSON bytes on success, excluding NUL.
+ * @return Result from the single-record RAW encoder.
+ * @note Context: App task. Non-blocking.
+ */
+ivts_err_t app_messages_encode_replay_record(const ivts_record_t *record, char *buf, size_t cap, size_t *len);
 /**
  * @brief Submit a status snapshot with a fresh message sequence.
  *
@@ -196,15 +204,24 @@ bool app_messages_publish_command_ack(const char *command_id, const char *status
  */
 bool app_messages_publish_location(void);
 /**
- * @brief Queue the captured live record for SD after a failed publish.
+ * @brief Resolve the outstanding live record after a modem publish result.
  *
- * The storage request owns a copy of the encoded bytes on acceptance. A successful result needs no SD write.
+ * Queue an unstaged record on failure. A staged copy stays in FIFO order and is eligible for removal
+ * on success or for replay on failure.
  *
  * @param ok True for a successful modem publish result, false for failure.
  *
  * @note Context: App task. Blocking: non-blocking.
  */
 void app_messages_on_live_ack(bool ok);
+
+/**
+ * @brief Check if a queued copy has already received its live PUBACK.
+ * @param record Decoded queue head borrowed for the identity comparison.
+ * @return True if replay can pop this copy without sending it again.
+ * @note Context: App task. Non-blocking.
+ */
+bool app_messages_is_acked_live_record(const ivts_record_t *record);
 
 /**
  * @brief Apply the modem result for a status publish.
@@ -295,10 +312,11 @@ void app_outbox_tick(bool heartbeat);
 app_msg_kind_t app_outbox_pick_next_control_message(bool boundary, bool status, bool firmware, bool event);
 
 /** @brief Progress of the app task as it drains RAW records up to an optional boundary. */
-typedef enum {
-    REPLAY_BUSY,                   /**< A record or pending storage operation still blocks progress. */
-    REPLAY_DONE_BEFORE_BOUNDARY,   /**< The head record does not precede the boundary. */
-    REPLAY_EMPTY,                  /**< No queued record and no pending push. */
+typedef enum
+{
+    REPLAY_BUSY, /**< A record or pending storage operation still blocks progress. */
+    REPLAY_DONE_BEFORE_BOUNDARY, /**< The head record does not precede the boundary. */
+    REPLAY_EMPTY, /**< No queued record and no pending push. */
 } app_replay_result_t;
 
 /**
@@ -313,8 +331,8 @@ void app_replay_tick(void);
 /**
  * @brief Service offline RAW replay up to an optional session boundary.
  *
- * Use the cached head or request a peek, retrying an outstanding peek after 5000 ms. Request removal for an
- * undecodable entry. Request removal of a submitted record only after a successful publish result.
+ * Wait for any in-flight result before reading the head. Use the cached prefix or request a peek, retrying
+ * an outstanding peek after 5000 ms. Remove undecodable entries and staged copies with a successful live PUBACK.
  *
  * @param boundary Non-null boundary to compare against, borrowed for this call, or NULL for ordinary replay.
  * @return REPLAY_BUSY while work remains, REPLAY_DONE_BEFORE_BOUNDARY when the head does not precede the
@@ -325,10 +343,10 @@ void app_replay_tick(void);
  */
 app_replay_result_t app_replay_until(const ivts_session_boundary_t *boundary);
 /**
- * @brief Request removal of the replayed record after successful delivery.
+ * @brief Request removal of exactly the replayed prefix after successful delivery.
  *
- * Use the peek token to identify the head. A failed publish or a rejected pop request leaves the record
- * available for another publish attempt.
+ * Use the peek token to identify the prefix. A failed publish leaves it available for retry.
+ * A full worker queue delays the pop until the app can submit it.
  *
  * @param ok True for a successful modem publish result, false for failure.
  *
