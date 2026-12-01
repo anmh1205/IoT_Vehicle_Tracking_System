@@ -35,7 +35,8 @@ ivts_err_t ds3231_decode_time(const uint8_t r[7], uint64_t *unix_ms)
         hour = bcd2bin(r[2] & 0x3Fu);
     }
     ivts_civil_t c = {
-        .year = (uint16_t)(2000u + bcd2bin(r[6])), /* Ignore the century bit in register 5. Supported years are 2000–2099. */
+        .year = (uint16_t)(2000u +
+                           bcd2bin(r[6])), /* Ignore the century bit in register 5. Supported years are 2000–2099. */
         .month = bcd2bin(r[5] & 0x1Fu),
         .day = bcd2bin(r[4] & 0x3Fu),
         .hour = hour,
@@ -58,7 +59,7 @@ ivts_err_t ds3231_encode_time(uint64_t unix_ms, uint8_t regs[7])
         bin2bcd(c.sec),
         bin2bcd(c.min),
         bin2bcd(c.hour), /* Clearing bit 6 selects 24-hour mode. */
-        1u,              /* The firmware does not use the weekday field. */
+        1u, /* The firmware does not use the weekday field. */
         bin2bcd(c.day),
         bin2bcd(c.month),
         bin2bcd((uint8_t)(c.year - 2000u)),

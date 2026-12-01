@@ -11,7 +11,7 @@
 #include <stdint.h>
 #include "ivts_core/base/err.h"
 
-#define DS3231_OSF 0x80u   /**< Bit mask for the oscillator stop flag in the RTC status register. */
+#define DS3231_OSF 0x80u /**< Bit mask for the oscillator stop flag in the RTC status register. */
 
 /**
  * @brief Decode seven DS3231M calendar registers to UTC.

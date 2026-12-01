@@ -24,13 +24,14 @@
 esp_err_t ds3231_init(board_dev_t device, uint16_t address, uint32_t speed_hz);
 
 /** @brief LIS3DSH wiring and motion threshold. The driver keeps a copy after startup. */
-typedef struct {
-    board_dev_t i2c_device;   /**< Board device slot reserved for the IMU. */
-    uint16_t primary_address;   /**< First 7-bit I2C address to probe. */
-    uint16_t alternate_address;   /**< Fallback 7-bit I2C address. */
-    uint32_t i2c_speed_hz;   /**< SCL speed in hertz. */
-    int int_gpio;   /**< GPIO wired to active-high INT1. */
-    uint8_t threshold;   /**< Raw SM1 threshold register byte at the ±2 g scale. */
+typedef struct
+{
+    board_dev_t i2c_device; /**< Board device slot reserved for the IMU. */
+    uint16_t primary_address; /**< First 7-bit I2C address to probe. */
+    uint16_t alternate_address; /**< Fallback 7-bit I2C address. */
+    uint32_t i2c_speed_hz; /**< SCL speed in hertz. */
+    int int_gpio; /**< GPIO wired to active-high INT1. */
+    uint8_t threshold; /**< Raw SM1 threshold register byte at the ±2 g scale. */
 } lis3dsh_cfg_t;
 
 /**
@@ -60,21 +61,24 @@ esp_err_t lis3dsh_clear_interrupt(uint8_t *outs);
  */
 int lis3dsh_interrupt_level(void);
 /**
- * @brief Sample acceleration and update the previous-vector baseline.
+ * @brief Read axes once for a successful INT1 service and update the previous-vector baseline.
  * @param now_ms Monotonic sample timestamp in milliseconds.
  * @return Magnitude of the change in mm/s², or zero with no usable baseline, no IMU, a read error or filtered
  *       motion.
- * @note Context: Board task. Waits up to 100 ms for the bus mutex, then uses a 50 ms transfer timeout.
+ * @note Context: Board task, once after a successful OUTS1 latch clear. Never call periodically or on
+ *       event-delivery retries on the current R8 PCB. Waits up to 100 ms for the bus mutex, then uses a
+ *       50 ms transfer timeout. The first sample and baselines older than 20 seconds produce zero.
  */
 uint32_t lis3dsh_sample_delta(uint64_t now_ms);
 
 /** @brief Caller-owned ADC wiring and calibration settings borrowed by startup. */
-typedef struct {
-    int vehicle_gpio;   /**< Vehicle supply ADC1 GPIO. */
-    int device_gpio;   /**< Device supply ADC1 GPIO. */
-    uint32_t divider;   /**< Input-to-pin voltage ratio for both channels. */
-    uint32_t vehicle_gain_ppm;   /**< Vehicle voltage multiplier in parts per million. */
-    uint32_t device_gain_ppm;   /**< Device voltage multiplier in parts per million. */
+typedef struct
+{
+    int vehicle_gpio; /**< Vehicle supply ADC1 GPIO. */
+    int device_gpio; /**< Device supply ADC1 GPIO. */
+    uint32_t divider; /**< Input-to-pin voltage ratio for both channels. */
+    uint32_t vehicle_gain_ppm; /**< Vehicle voltage multiplier in parts per million. */
+    uint32_t device_gain_ppm; /**< Device voltage multiplier in parts per million. */
 } power_adc_cfg_t;
 
 /**

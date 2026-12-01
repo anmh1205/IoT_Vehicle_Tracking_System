@@ -4,7 +4,7 @@
  *
  * Board startup initializes the task configuration and device registry. RTC and IMU drivers share the I2C
  * mutex.
- * The GPIO ISR and sleep adapter use separate notification entry points. The board task handles sensor I/O.
+ * The GPIO ISR notifies the board task. The sleep adapter can pause IMU latch service.
  */
 #pragma once
 #include <stdbool.h>
@@ -16,7 +16,7 @@
 #include "board/board_power.h"
 
 /* UART log tag for board, RTC, IMU, ADC and I2C lines (see platform/log.h). */
-#define BOARD_TAG "board"   /**< UART log tag for board hardware and the sampling task. */
+#define BOARD_TAG "board" /**< UART log tag for board hardware and the sampling task. */
 
 /**
  * @brief Translate a board SDK result to an IVTS result.
@@ -49,21 +49,37 @@ void board_task_configure(const board_cfg_t *cfg);
 esp_err_t board_task_start(void);
 
 /**
- * @brief Notify the board task that INT1 may be latched.
- * The notification is ignored if there is no task handle.
- * @note Context: App task during sleep entry or resume. Non-blocking.
+ * @brief Try to pause latch service before arming sleep.
+ * @param[out] motion_seq Latest consumed latch sequence, copied only when the pause is acquired.
+ * @return True when paused. False if the board task is servicing motion.
+ * @note Context: App task. Non-blocking. Release a successful pause with board_task_resume_imu().
  */
-void board_task_notify_imu(void);
+bool board_task_pause_imu(uint32_t *motion_seq);
 /**
- * @brief Notify the board task from the INT1 interrupt.
- * The notification is ignored if there is no task handle. The ISR requests a yield if needed.
- * @note Context: INT1 GPIO ISR. Non-blocking.
+ * @brief Check INT1 and retained unserviced work without sensor I2C.
+ * @return True when INT1 is high or an IRQ/failed clear still needs service, including unconsumed notifications.
+ * @note Context: App task with latch service paused and the IMU available. No sensor I2C, non-blocking.
+ */
+bool board_task_imu_is_pending(void);
+/**
+ * @brief Release a successful sleep pause and wake the task to check INT1 and pending retries.
+ * @note Context: App task after wake or aborted entry. Non-blocking. Backoff deadlines are preserved;
+ *       the resume notification does not itself request a new sensor read.
+ */
+void board_task_resume_imu(void);
+/**
+ * @brief Notify the board task from the INT1 rising-edge interrupt and request a yield if needed.
+ * @note Context: INT1 GPIO ISR. Non-blocking. Notifications may coalesce.
  */
 void board_task_notify_imu_from_isr(void);
 
 /** @brief Fixed slots in the board I2C device registry. */
-typedef enum { BOARD_DEV_RTC = 0, /**< DS3231M clock slot.
- */ BOARD_DEV_IMU, /**< LIS3DSH slot. */ BOARD_DEV_COUNT /**< Registry size. */ } board_dev_t;
+typedef enum
+{
+    BOARD_DEV_RTC = 0, /**< DS3231M clock slot. */
+    BOARD_DEV_IMU, /**< LIS3DSH slot. */
+    BOARD_DEV_COUNT /**< Registry size. */
+} board_dev_t;
 
 /**
  * @brief Create the board I2C master bus and its task mutex.
@@ -125,6 +141,11 @@ esp_err_t board_i2c_read(board_dev_t device, uint8_t reg, uint8_t *data, size_t 
  * @brief Read a register range while the caller owns the bus.
  * @see board_i2c_read() for parameters and transfer results.
  * @note Context: Task context while holding the bus. Uses a 50 ms transfer timeout.
+ * @param device Registered RTC or IMU slot.
+ * @param reg First register address.
+ * @param data Writable buffer for len bytes; unspecified after a failed SDK transfer.
+ * @param len Number of bytes to read.
+ * @return ESP_OK on success, ESP_ERR_INVALID_STATE for an unregistered slot, or the SDK transfer error.
  */
 esp_err_t board_i2c_read_locked(board_dev_t device, uint8_t reg, uint8_t *data, size_t len);
 /**
@@ -146,5 +167,10 @@ esp_err_t board_i2c_write(board_dev_t device, uint8_t reg, const uint8_t *data, 
  * @brief Write a register range while the caller owns the bus.
  * @see board_i2c_write() for parameters and transfer results.
  * @note Context: Task context while holding the bus. Uses a 50 ms transfer timeout.
+ * @param device Registered RTC or IMU slot.
+ * @param reg First register address.
+ * @param data Borrowed payload, or NULL when len is zero.
+ * @param len Payload byte count, at most 16.
+ * @return ESP_OK on success, ESP_ERR_INVALID_STATE for an unregistered slot, ESP_ERR_INVALID_SIZE for an oversized payload, or the SDK transfer error.
  */
 esp_err_t board_i2c_write_locked(board_dev_t device, uint8_t reg, const uint8_t *data, size_t len);

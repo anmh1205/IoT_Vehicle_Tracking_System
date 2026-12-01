@@ -40,43 +40,42 @@ void board_power_arm_imu_deep_wake(void)
 }
 
 /* Startup writes the boot wake reason. Runtime readers use the unchanged value. */
-static board_wake_t s_boot_wake = BOARD_WAKE_POWER_ON;
+static board_wake_t s_boot_wake =
+    BOARD_WAKE_POWER_ON; /**< Boot-only wake classification, unchanged by later light sleep. */
 
 /**
  * @brief Prefer a GPIO wake bit when GPIO and timer causes occur together.
  */
 static board_wake_t map_causes(uint32_t causes)
 {
-    if (causes & (BIT(ESP_SLEEP_WAKEUP_GPIO) | BIT(ESP_SLEEP_WAKEUP_EXT0) | BIT(ESP_SLEEP_WAKEUP_EXT1))) {
+    if (causes & (BIT(ESP_SLEEP_WAKEUP_GPIO) | BIT(ESP_SLEEP_WAKEUP_EXT0) | BIT(ESP_SLEEP_WAKEUP_EXT1)))
+    {
         return BOARD_WAKE_IMU;
     }
-    if (causes & BIT(ESP_SLEEP_WAKEUP_TIMER)) {
+    if (causes & BIT(ESP_SLEEP_WAKEUP_TIMER))
+    {
         return BOARD_WAKE_TIMER;
     }
     return (causes == 0u || causes == BIT(ESP_SLEEP_WAKEUP_UNDEFINED)) ? BOARD_WAKE_POWER_ON : BOARD_WAKE_OTHER;
 }
 
-board_wake_t board_power_read_wake_cause(void)
-{
-    return map_causes(esp_sleep_get_wakeup_causes());
-}
+board_wake_t board_power_read_wake_cause(void) { return map_causes(esp_sleep_get_wakeup_causes()); }
 
-void board_power_capture_wake(void)
-{
-    s_boot_wake = board_power_read_wake_cause();
-}
+void board_power_capture_wake(void) { s_boot_wake = board_power_read_wake_cause(); }
 
-board_wake_t board_wake_cause(void)
-{
-    return s_boot_wake;
-}
+board_wake_t board_wake_cause(void) { return s_boot_wake; }
 
 const char *board_wake_name(board_wake_t wake)
 {
-    switch (wake) {
-    case BOARD_WAKE_POWER_ON: return "power_on";
-    case BOARD_WAKE_TIMER: return "timer";
-    case BOARD_WAKE_IMU: return "imu";
-    default: return "other";
+    switch (wake)
+    {
+    case BOARD_WAKE_POWER_ON:
+        return "power_on";
+    case BOARD_WAKE_TIMER:
+        return "timer";
+    case BOARD_WAKE_IMU:
+        return "imu";
+    default:
+        return "other";
     }
 }

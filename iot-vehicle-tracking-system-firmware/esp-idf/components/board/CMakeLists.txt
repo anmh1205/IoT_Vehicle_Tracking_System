@@ -8,9 +8,9 @@ idf_component_register(
         "src/drivers/lis3dsh.c"
         "src/drivers/power_adc.c"
         # Sleep and wake sources
-        "src/power/sleep.c" "src/power/wake.c"
+        "src/power/sleep.c" "src/power/wake.c" "src/power/usb.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "src"
     REQUIRES ivts-core
-    PRIV_REQUIRES esp_driver_i2c esp_driver_gpio esp_adc esp_pm platform
+    PRIV_REQUIRES esp_driver_i2c esp_driver_gpio esp_driver_usb_serial_jtag esp_adc esp_pm platform
 )

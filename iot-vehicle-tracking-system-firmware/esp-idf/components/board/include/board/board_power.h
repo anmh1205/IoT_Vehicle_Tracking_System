@@ -12,19 +12,31 @@
 #include "ivts_core/base/err.h"
 
 /** @brief Board classification of the SDK wake-source bitmap. */
-typedef enum {
-    BOARD_WAKE_POWER_ON = 0,   /**< Zero or undefined wake-source bitmap. */
-    BOARD_WAKE_TIMER,   /**< Timer wake with no GPIO wake bit. */
-    BOARD_WAKE_IMU,   /**< A GPIO, EXT0 or EXT1 wake bit, or an already asserted armed INT1. */
-    BOARD_WAKE_OTHER   /**< Another wake reason or rejected sleep. */
+typedef enum
+{
+    BOARD_WAKE_POWER_ON = 0, /**< Zero or undefined wake-source bitmap. */
+    BOARD_WAKE_TIMER, /**< Timer wake with no GPIO wake bit. */
+    BOARD_WAKE_IMU, /**< IMU wake, asserted armed INT1 or motion awaiting app dispatch. */
+    BOARD_WAKE_OTHER /**< Another wake reason or rejected sleep. */
 } board_wake_t;
 
 /** @brief Caller-owned sleep request borrowed until sleep entry returns or the device resets. */
-typedef struct {
-    bool     deep;       /**< False selects light sleep and returns on wake. True selects deep sleep. */
-    uint32_t seconds;    /**< Timer wake interval in seconds. */
-    bool     arm_imu;    /**< Allow IMU wake when the INT GPIO supports the selected sleep mode. */
+typedef struct
+{
+    bool deep; /**< False selects light sleep and returns on wake. True selects deep sleep. */
+    uint32_t seconds; /**< Timer wake interval in seconds. */
+    bool arm_imu; /**< Allow IMU wake when the INT GPIO supports the selected sleep mode. */
+    uint32_t motion_seq; /**< Last motion sequence dispatched by the app this boot, initially zero. */
 } board_sleep_req_t;
+
+/**
+ * @brief Sample USB Serial/JTAG host presence with a 250 ms disconnect hold.
+ * @return True after observing host SOF traffic, until no traffic has been sampled for 250 ms.
+ *         False when detection is unavailable or the USB module is disabled.
+ * @note Context: App task only; call periodically to maintain the hold. Non-blocking and requires
+ *       no USJ driver installation. A power-only cable or suspended host supplies no SOF traffic.
+ */
+bool board_usb_is_connected(void);
 
 /**
  * @brief Report whether the board can arm INT1 for deep-sleep wake.
@@ -65,8 +77,9 @@ const char *board_wake_name(board_wake_t wake);
 /**
  * @brief Arm wake sources and enter the requested sleep mode.
  *
- * Prior wake sources are disabled before the timer is armed. An already asserted armed INT1
- * notifies the board task and returns immediately. A rejected light sleep can also report pending INT1.
+ * Pause board latch service through wake-source arming and sleep. Skip entry when latch service is
+ * active, motion has not been serviced/dispatched, or armed INT1 is already high. Restore
+ * the board task's IMU service on abort and light-sleep return.
  *
  * @param req Borrowed sleep request. NULL returns BOARD_WAKE_OTHER.
  * @return Wake or skip classification. Successful deep sleep resumes at boot.
