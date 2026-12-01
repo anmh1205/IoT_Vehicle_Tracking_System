@@ -17,7 +17,7 @@ I (8150) modem: lte signal rssi=-71dBm csq=21 ber=99
 W (9050) modem: at fail cmd="AT+CGACT=1,1" result=timeout resp="" took=5000ms
 I (12000) app: state PARKED -> DRIVING ign=ON motion=MOVING link=BROKER_UP
 I (20000) app: status fsm=DRIVING dev=ACTIVE ign=ON motion=MOVING vehicle=MOVING_ON link=BROKER_UP queue=0 up=00:00:20
-I (20000) app: status net link=BROKER_UP publishing=no control_pending=no queue=0 unflushed=no ota=no tracking=yes
+I (20000) app: status net link=BROKER_UP publishing=no control_pending=no queue=0 unflushed=no ota=no tracking=yes raw_rate=40/min
 I (20000) app: status time utc=2026-11-27T08:01:12Z rtc=trusted
 I (20000) app: status power vehicle=13.52V device=4.05V imu_peak=120mmps2
 I (20000) app: status gnss fix=yes sats=9 pos=21.0285123,105.8542000 speed=36.0km/h course=182.5

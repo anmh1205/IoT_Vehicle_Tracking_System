@@ -15,7 +15,7 @@
 #include "ivts_core/model/telemetry.h"
 #include "ivts_core/model/obd.h"
 
-#define OBD_TAG "obd"   /**< UART log tag for BLE, ELM327 and ECU operations. */
+#define OBD_TAG "obd" /**< UART log tag for BLE, ELM327 and ECU operations. */
 
 /**
  * @brief Borrow the copied OBD configuration.
@@ -26,11 +26,12 @@ const obd_cfg_t *obd_config(void);
 /**
  * @brief Forward an OBD event through the app sink.
  * @param event Non-null event borrowed for the callback. The sink must copy it to retain it.
+ * @return The sink's delivery result.
  * @note Context: OBD task. Calls the sink synchronously. The app sink enqueues with zero wait.
  */
-void obd_emit(const ivts_event_t *event);
+ivts_err_t obd_task_emit(const ivts_event_t *event);
 
-#define OBD_SERVICE_UUID 0x18F0u   /**< 16-bit GATT service UUID selected during OBD adapter discovery. */
+#define OBD_SERVICE_UUID 0x18F0u /**< 16-bit GATT service UUID selected during OBD adapter discovery. */
 
 /**
  * @brief Initialize NimBLE and start its host task.
@@ -38,21 +39,21 @@ void obd_emit(const ivts_event_t *event);
  * @retval -1 SDK initialization fails.
  * @note Context: OBD task. Synchronous SDK initialization with no component-level timeout.
  */
-int  obd_ble_init(void);
+int obd_ble_init(void);
 /**
  * @brief Stop and deinitialize the NimBLE host and controller.
  * @retval 0 The stop and deinitialization calls succeed.
  * @retval -1 Either SDK call fails.
  * @note Context: OBD task. Blocks on host stop and deinitialization with no component-level timeout.
  */
-int  obd_ble_deinit(void);
+int obd_ble_deinit(void);
 /**
  * @brief Start an active BLE scan and filter duplicate advertisements.
  * Candidate advertisements and scan completion are posted as events. The scan duration is 10000 ms.
  * @return Zero if the SDK accepts the request, otherwise the NimBLE result.
  * @note Context: OBD task with a synchronized NimBLE host. Submits to NimBLE without waiting for completion.
  */
-int  obd_ble_scan(void);
+int obd_ble_scan(void);
 /**
  * @brief Request cancellation of the active scan if one exists.
  * SDK cancellation errors are discarded.
@@ -65,14 +66,14 @@ void obd_ble_scan_stop(void);
  * @return Zero if the SDK accepts the 10000 ms connection request, otherwise the NimBLE result.
  * @note Context: OBD task with a synchronized NimBLE host. Submits to NimBLE without waiting for completion.
  */
-int  obd_ble_connect(const uint8_t addr[7]);
+int obd_ble_connect(const uint8_t addr[7]);
 /**
  * @brief Start discovery of the OBD GATT service.
  * @param conn Active BLE connection handle.
  * @return Zero if discovery is submitted, otherwise the NimBLE result. Callback events carry the results.
  * @note Context: OBD task with a synchronized NimBLE host. Submits to NimBLE without waiting for completion.
  */
-int  obd_ble_disc_svc(uint16_t conn);
+int obd_ble_disc_svc(uint16_t conn);
 /**
  * @brief Start characteristic discovery in the selected service.
  * @param conn Active BLE connection handle.
@@ -81,7 +82,7 @@ int  obd_ble_disc_svc(uint16_t conn);
  * @return Zero if discovery is submitted, otherwise the NimBLE result. Callback events carry the results.
  * @note Context: OBD task with a synchronized NimBLE host. Submits to NimBLE without waiting for completion.
  */
-int  obd_ble_disc_chrs(uint16_t conn, uint16_t start, uint16_t end);
+int obd_ble_disc_chrs(uint16_t conn, uint16_t start, uint16_t end);
 /**
  * @brief Start descriptor discovery after a characteristic value.
  * @param conn Active BLE connection handle.
@@ -90,7 +91,7 @@ int  obd_ble_disc_chrs(uint16_t conn, uint16_t start, uint16_t end);
  * @return Zero if discovery is submitted, otherwise the NimBLE result. Callback events carry the results.
  * @note Context: OBD task with a synchronized NimBLE host. Submits to NimBLE without waiting for completion.
  */
-int  obd_ble_disc_dscs(uint16_t conn, uint16_t value_handle, uint16_t end);
+int obd_ble_disc_dscs(uint16_t conn, uint16_t value_handle, uint16_t end);
 /**
  * @brief Submit a write enabling notifications on the RX characteristic.
  * @param conn Active BLE connection handle.
@@ -98,7 +99,7 @@ int  obd_ble_disc_dscs(uint16_t conn, uint16_t value_handle, uint16_t end);
  * @return Zero if the write is submitted, otherwise the NimBLE result. A write event reports completion.
  * @note Context: OBD task with a synchronized NimBLE host. Submits to NimBLE without waiting for completion.
  */
-int  obd_ble_enable_notify(uint16_t conn, uint16_t cccd);
+int obd_ble_enable_notify(uint16_t conn, uint16_t cccd);
 /**
  * @brief Submit a write without response on the adapter TX characteristic.
  * @param conn Active BLE connection handle.
@@ -107,7 +108,7 @@ int  obd_ble_enable_notify(uint16_t conn, uint16_t cccd);
  * @return Zero if the SDK accepts the write, otherwise the NimBLE result.
  * @note Context: OBD task with a synchronized NimBLE host. Submits to NimBLE without waiting for completion.
  */
-int  obd_ble_write(uint16_t conn, uint16_t handle, const char *s);
+int obd_ble_write(uint16_t conn, uint16_t handle, const char *s);
 /**
  * @brief Request termination of a BLE connection.
  * @param conn BLE connection handle. The SDK result is discarded.
@@ -132,38 +133,59 @@ bool obd_ble_addr_matches(const uint8_t addr[7], const char *want);
 uint8_t obd_ble_own_addr_type(void);
 
 /** @brief BLE callback and control event kinds dispatched by the OBD task. */
-typedef enum {
-    OBD_BLE_EV_SYNCED = 0,     /**< NimBLE host synchronized with the controller. */
-    OBD_BLE_EV_ADV,            /**< Advertising report received during an active scan. */
-    OBD_BLE_EV_SCAN_DONE,      /**< Adapter scan completed. */
-    OBD_BLE_EV_CONNECTED,      /**< Connection result carrying status and connection handle. */
-    OBD_BLE_EV_DISCONNECTED,   /**< BLE disconnected. */
-    OBD_BLE_EV_SVC,            /**< GATT service handle range found during discovery. */
-    OBD_BLE_EV_CHR,            /**< GATT characteristic UUID and value handle. */
-    OBD_BLE_EV_DSC,            /**< GATT descriptor UUID and handle. */
-    OBD_BLE_EV_DISC_DONE,      /**< A GATT discovery operation finished. */
-    OBD_BLE_EV_WRITE_DONE,     /**< GATT write completion. */
-    OBD_BLE_EV_NOTIFY,         /**< ELM327 reply fragment received through a GATT notification. */
-    OBD_BLE_EV_CTRL_CHANGED    /**< Wake the OBD worker after obd_start() or obd_stop(). */
+typedef enum
+{
+    OBD_BLE_EV_SYNCED = 0, /**< NimBLE host synchronized with the controller. */
+    OBD_BLE_EV_ADV, /**< Advertising report received during an active scan. */
+    OBD_BLE_EV_SCAN_DONE, /**< Adapter scan completed. */
+    OBD_BLE_EV_CONNECTED, /**< Connection result carrying status and connection handle. */
+    OBD_BLE_EV_DISCONNECTED, /**< BLE disconnected. */
+    OBD_BLE_EV_SVC, /**< GATT service handle range found during discovery. */
+    OBD_BLE_EV_CHR, /**< GATT characteristic UUID and value handle. */
+    OBD_BLE_EV_DSC, /**< GATT descriptor UUID and handle. */
+    OBD_BLE_EV_DISC_DONE, /**< A GATT discovery operation finished. */
+    OBD_BLE_EV_WRITE_DONE, /**< GATT write completion. */
+    OBD_BLE_EV_NOTIFY, /**< ELM327 reply fragment received through a GATT notification. */
+    OBD_BLE_EV_CTRL_CHANGED /**< Wake the OBD worker after obd_start() or obd_stop(). */
 } obd_ble_event_type_t;
 
 /** @brief Tagged value copied into the event queue by the producer and owned by the OBD task on receipt. */
-typedef struct {
-    uint8_t type;   /**< Event kind from obd_ble_event_type_t. */
-    int16_t status;   /**< SDK status or disconnect reason where provided. Zero indicates success. */
-    uint16_t conn;   /**< BLE connection handle where applicable. */
-    union {
-        struct { uint8_t address[7]; /**< Type and six NimBLE-order address bytes.
-         */ } advertisement; /**< Candidate scan result. */
-        struct { uint16_t start_handle, /**< First handle. */ end_handle; /**< Last handle.
-         */ } service; /**< Service result. */
-        struct { uint16_t definition_handle, /**< Declaration handle. */ value_handle, /**< Value handle.
-         */ uuid16; /**< 16-bit UUID or zero. */ } characteristic; /**< Found characteristic. */
-        struct { uint16_t handle, /**< Attribute handle. */ uuid16; /**< 16-bit UUID or zero.
-         */ } descriptor; /**< Descriptor result. */
-        struct { uint16_t handle; /**< Attribute handle. */ uint8_t len; /**< Payload byte count.
-         */ uint8_t data[UINT8_MAX]; /**< Copied host bytes. */ } notification; /**< Reply fragment. */
-    };   /**< Payload selected by the event type. */
+typedef struct
+{
+    uint8_t type; /**< Event kind from obd_ble_event_type_t. */
+    int16_t status; /**< SDK status or disconnect reason where provided. Zero indicates success. */
+    uint16_t conn; /**< BLE connection handle where applicable. */
+    union
+    {
+        struct
+        {
+            uint8_t address[7]; /**< Type and six NimBLE-order address bytes.
+         */
+        } advertisement; /**< Candidate scan result. */
+        struct
+        {
+            uint16_t start_handle, /**< First handle. */ end_handle; /**< Last handle.
+         */
+        } service; /**< Service result. */
+        struct
+        {
+            uint16_t definition_handle, /**< Declaration handle. */ value_handle, /**< Value handle.
+         */
+                uuid16; /**< 16-bit UUID or zero. */
+        } characteristic; /**< Found characteristic. */
+        struct
+        {
+            uint16_t handle, /**< Attribute handle. */ uuid16; /**< 16-bit UUID or zero.
+         */
+        } descriptor; /**< Descriptor result. */
+        struct
+        {
+            uint16_t handle; /**< Attribute handle. */
+            uint8_t len; /**< Payload byte count.
+         */
+            uint8_t data[UINT8_MAX]; /**< Copied host bytes. */
+        } notification; /**< Reply fragment. */
+    }; /**< Payload selected by the event type. */
 } obd_ble_event_t;
 
 /**
@@ -173,24 +195,26 @@ typedef struct {
  * prompt '>' marks the end of a complete response.
  */
 
-#define ELM_REPLY_MAX 512u   /**< ELM response capacity, including the trailing NUL. */
+#define ELM_REPLY_MAX 512u /**< ELM response capacity, including the trailing NUL. */
 
 /** @brief One immutable step in the ELM initialization table. Command text has static lifetime. */
-typedef struct {
-    const char *cmd;          /**< AT command text without its trailing carriage return. */
-    uint32_t    timeout_ms;   /**< Response deadline in milliseconds. ATZ allows time for a restart. */
-    bool        is_reset;     /**< True requires a reset banner. False requires an OK line. */
+typedef struct
+{
+    const char *cmd; /**< AT command text without its trailing carriage return. */
+    uint32_t timeout_ms; /**< Response deadline in milliseconds. ATZ allows time for a restart. */
+    bool is_reset; /**< True requires a reset banner. False requires an OK line. */
 } elm_init_step_t;
 
-extern const elm_init_step_t ELM_INIT_SEQ[];   /**< ELM327 initialization commands in execution order. */
-extern const size_t ELM_INIT_SEQ_LEN;          /**< Number of entries in ELM_INIT_SEQ. */
+extern const elm_init_step_t ELM_INIT_SEQ[]; /**< ELM327 initialization commands in execution order. */
+extern const size_t ELM_INIT_SEQ_LEN; /**< Number of entries in ELM_INIT_SEQ. */
 
 /** @brief Caller-owned reply assembly. The OBD task updates it during a live session. */
-typedef struct {
-    char   buf[ELM_REPLY_MAX];   /**< Accumulated reply, maintained as a NUL-terminated string. */
-    size_t len;                  /**< Number of reply bytes currently in buf. */
-    bool   complete;             /**< The '>' prompt indicates a complete reply. */
-    bool   overflow;             /**< At least one non-padding byte does not fit in the buffer. */
+typedef struct
+{
+    char buf[ELM_REPLY_MAX]; /**< Accumulated reply, maintained as a NUL-terminated string. */
+    size_t len; /**< Number of reply bytes currently in buf. */
+    bool complete; /**< The '>' prompt indicates a complete reply. */
+    bool overflow; /**< At least one non-padding byte does not fit in the buffer. */
 } elm_rx_t;
 
 /**
@@ -309,14 +333,15 @@ ivts_err_t obd_dtc_decode(const uint8_t *b, size_t n, ivts_dtc_list_t *d);
 void obd_dtc_format(uint8_t hi, uint8_t lo, char out[IVTS_DTC_CODE_SIZE]);
 
 /** @brief OBD-task-owned link and ELM exchange state. Session and polling helpers borrow it. */
-typedef struct {
-    bool is_synced;   /**< The NimBLE sync event has been observed. */
-    bool is_connected;   /**< The OBD task tracks an active BLE connection. */
-    bool is_ecu_ready;   /**< ECU probe has succeeded and poll state still considers it ready. */
-    uint16_t connection;   /**< Current BLE connection handle when connected. */
-    uint16_t rx_handle;   /**< Characteristic value handle for incoming notifications. */
-    uint16_t tx_handle;   /**< Characteristic value handle for outgoing writes. */
-    elm_rx_t reply;   /**< Assembler for the current ELM response. */
+typedef struct
+{
+    bool is_synced; /**< The NimBLE sync event has been observed. */
+    bool is_connected; /**< The OBD task tracks an active BLE connection. */
+    bool is_ecu_ready; /**< ECU probe has succeeded and poll state still considers it ready. */
+    uint16_t connection; /**< Current BLE connection handle when connected. */
+    uint16_t rx_handle; /**< Characteristic value handle for incoming notifications. */
+    uint16_t tx_handle; /**< Characteristic value handle for outgoing writes. */
+    elm_rx_t reply; /**< Assembler for the current ELM response. */
 } obd_session_t;
 
 /**
@@ -341,13 +366,20 @@ bool obd_session_setup(obd_session_t *session);
 bool obd_session_command(obd_session_t *session, const char *command, uint32_t timeout_ms);
 /**
  * @brief Publish a changed BLE, ELM and ECU state tuple.
- * Identical tuples are suppressed. The remembered state advances even if delivery fails.
+ * Identical delivered tuples are suppressed. Retain the latest tuple for retry if the sink is full.
  * @param connected Whether the BLE link is up.
  * @param elm_ready Whether the ELM initialization sequence has completed.
  * @param ecu ECU state associated with the link.
  * @note Context: OBD task. Calls the sink synchronously. The app sink enqueues with zero wait.
  */
 void obd_session_emit_link(bool connected, bool elm_ready, ivts_ecu_state_t ecu);
+
+/**
+ * @brief Retry the latest OBD link tuple if it differs from the last delivered tuple.
+ * @return True when the app has the latest tuple, false when another attempt is needed.
+ * @note Context: OBD task, including during BLE waits. Sink delivery is non-blocking.
+ */
+bool obd_session_retry_link(void);
 
 /**
  * @brief Discover OBD GATT handles and enable RX notifications.
@@ -358,8 +390,8 @@ void obd_session_emit_link(bool connected, bool elm_ready, ivts_ecu_state_t ecu)
  */
 bool obd_discovery_configure(obd_session_t *session);
 
-#define OBD_BLE_WAIT_ANY  0xffu   /**< Accept any tracked event during a wait. */
-#define OBD_BLE_WAIT_NONE 0xfeu   /**< Drain events until interrupted or timed out. */
+#define OBD_BLE_WAIT_ANY 0xffu /**< Accept any tracked event during a wait. */
+#define OBD_BLE_WAIT_NONE 0xfeu /**< Drain events until interrupted or timed out. */
 
 /**
  * @brief Create the BLE event queue, diagnostic mutex and OBD worker.

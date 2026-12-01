@@ -9,7 +9,7 @@
 #pragma once
 #include "ota/ota.h"
 
-#define OTA_TAG "ota"   /**< UART log tag for OTA download, verification and partition selection. */
+#define OTA_TAG "ota" /**< UART log tag for OTA download, verification and partition selection. */
 
 /**
  * @brief Borrow the initialization settings.

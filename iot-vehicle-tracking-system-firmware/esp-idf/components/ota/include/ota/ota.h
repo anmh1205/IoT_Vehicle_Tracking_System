@@ -20,7 +20,8 @@
  *
  * The OTA task owns the open, read and close sequence. The provider owns its context and source state.
  */
-typedef struct {
+typedef struct
+{
     /**
      * @brief Open a byte source and report its size and HTTP status.
      * @param ctx Provider-owned context. May be NULL if the provider allows it.
@@ -56,14 +57,15 @@ typedef struct {
      * @note Context: OTA task, including after failed open. The modem binding waits up to 1000 ms to enqueue,
      *       then waits for completion without a fixed deadline. The AT reply timeout is 5000 ms.
      */
-    void       (*close)(void *ctx);
-    void       *ctx;    /**< Provider-owned context, borrowed through each update job. */
+    void (*close)(void *ctx);
+    void *ctx; /**< Provider-owned context, borrowed through each update job. */
 } ota_source_t;
 
 /** @brief Startup configuration copied by value. Callback contexts must remain valid during updates. */
-typedef struct {
-    ivts_sink_t  sink;         /**< Destination for IVTS_EV_OTA_PROGRESS events. */
-    ota_source_t src;          /**< Byte source for the candidate image. */
+typedef struct
+{
+    ivts_sink_t sink; /**< Destination for IVTS_EV_OTA_PROGRESS events. */
+    ota_source_t src; /**< Byte source for the candidate image. */
     /**
      * @brief Persist the confirmation context before boot selection.
      * @param cmd Borrowed update command, valid through the callback.
@@ -74,8 +76,8 @@ typedef struct {
      *       no component-level timeout.
      */
     ivts_err_t (*prepare_boot)(const ivts_ota_cmd_t *cmd, const char *partition);
-    uint8_t      task_prio;    /**< FreeRTOS priority for the OTA task. */
-    uint32_t     task_stack;   /**< OTA task stack size in bytes. */
+    uint8_t task_prio; /**< FreeRTOS priority for the OTA task. */
+    uint32_t task_stack; /**< OTA task stack size in bytes. */
 } ota_cfg_t;
 
 /**

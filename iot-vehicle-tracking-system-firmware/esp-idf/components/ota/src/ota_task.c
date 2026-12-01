@@ -18,11 +18,12 @@
 #include "platform/platform.h"
 
 /** @brief Parameters written by the slot claimant and read only by its OTA worker. */
-static struct {
-    ivts_ota_cmd_t cmd;   /**< Complete command copied by value. */
-    uint16_t       battery_mv, /**< Measured supply in millivolts. */ min_mv; /**< Minimum in millivolts. */
+static struct
+{
+    ivts_ota_cmd_t cmd; /**< Complete command copied by value. */
+    uint16_t battery_mv, /**< Measured supply in millivolts. */ min_mv; /**< Minimum in millivolts. */
 } s_job;
-static atomic_bool s_running;   /* Atomic claim covers parameter publication through job completion. */
+static atomic_bool s_running; /**< Atomic claim covers parameter publication through job completion. */
 
 /** @brief Release the slot only after the job no longer uses the shared parameters. */
 static void ota_task(void *arg)
@@ -35,13 +36,20 @@ static void ota_task(void *arg)
 
 ivts_err_t ota_start(const ivts_ota_cmd_t *cmd, uint16_t battery_mv, uint16_t min_battery_mv)
 {
-    if (cmd == NULL) { return IVTS_ERR_INVALID_ARG; }
+    if (cmd == NULL)
+    {
+        return IVTS_ERR_INVALID_ARG;
+    }
     /* The claim excludes other start calls before any shared job field is written. */
-    if (atomic_exchange(&s_running, true)) { return IVTS_ERR_INVALID_STATE; }
+    if (atomic_exchange(&s_running, true))
+    {
+        return IVTS_ERR_INVALID_STATE;
+    }
     s_job.cmd = *cmd;
     s_job.battery_mv = battery_mv;
     s_job.min_mv = min_battery_mv;
-    if (xTaskCreate(ota_task, "ota", ota_config()->task_stack, NULL, ota_config()->task_prio, NULL) != pdPASS) {
+    if (xTaskCreate(ota_task, "ota", ota_config()->task_stack, NULL, ota_config()->task_prio, NULL) != pdPASS)
+    {
         atomic_store(&s_running, false);
         return IVTS_ERR_FULL;
     }
@@ -51,16 +59,17 @@ ivts_err_t ota_start(const ivts_ota_cmd_t *cmd, uint16_t battery_mv, uint16_t mi
 bool ota_running(void) { return atomic_load(&s_running); }
 
 /* App startup sets the callback bindings. Jobs borrow the unchanged configuration. */
-static ota_cfg_t s_ota_cfg;
+static ota_cfg_t s_ota_cfg; /**< Callback bindings and worker settings copied during OTA initialization. */
 /* The OTA task publishes the latest value. The app atomically consumes it. */
-static _Atomic uint32_t s_progress;
+static _Atomic uint32_t s_progress; /**< Atomic packed OTA phase, percentage, error and pending-delivery marker. */
 
 const ota_cfg_t *ota_config(void) { return &s_ota_cfg; }
 
 ivts_err_t ota_init(const ota_cfg_t *cfg)
 {
     if (cfg == NULL || cfg->src.open == NULL || cfg->src.read == NULL || cfg->src.close == NULL ||
-        cfg->prepare_boot == NULL) {
+        cfg->prepare_boot == NULL)
+    {
         return IVTS_ERR_INVALID_ARG;
     }
     s_ota_cfg = *cfg;
@@ -73,7 +82,7 @@ void ota_emit(uint8_t phase, uint8_t pct, uint8_t err)
     uint32_t progress = (1u << 24) | ((uint32_t)phase << 16) | ((uint32_t)pct << 8) | err;
     atomic_store(&s_progress, progress);
     IVTS_LOGI(OTA_TAG, "progress phase=%s pct=%u err=%u", ivts_ota_status_name((ivts_ota_status_t)phase), pct, err);
-    ivts_event_t ev = { .type = IVTS_EV_OTA_PROGRESS, .ts_ms = platform_uptime_ms() };
+    ivts_event_t ev = {.type = IVTS_EV_OTA_PROGRESS, .ts_ms = platform_uptime_ms()};
     ev.u.ota_progress.phase = phase;
     ev.u.ota_progress.pct = pct;
     ev.u.ota_progress.err = err;
@@ -83,8 +92,11 @@ void ota_emit(uint8_t phase, uint8_t pct, uint8_t err)
 bool ota_progress_take(ivts_event_t *ev)
 {
     uint32_t progress = atomic_exchange(&s_progress, 0u);
-    if (progress == 0u) { return false; }
-    *ev = (ivts_event_t){ .type = IVTS_EV_OTA_PROGRESS };
+    if (progress == 0u)
+    {
+        return false;
+    }
+    *ev = (ivts_event_t){.type = IVTS_EV_OTA_PROGRESS};
     ev->u.ota_progress.phase = (uint8_t)(progress >> 16);
     ev->u.ota_progress.pct = (uint8_t)(progress >> 8);
     ev->u.ota_progress.err = (uint8_t)progress;
@@ -98,10 +110,7 @@ bool ota_image_pending_verify(void)
     return run != NULL && esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
 }
 
-ivts_err_t ota_mark_valid(void)
-{
-    return esp_ota_mark_app_valid_cancel_rollback() == ESP_OK ? IVTS_OK : IVTS_ERR_IO;
-}
+ivts_err_t ota_mark_valid(void) { return esp_ota_mark_app_valid_cancel_rollback() == ESP_OK ? IVTS_OK : IVTS_ERR_IO; }
 
 ivts_err_t ota_rollback_and_reboot(void)
 {
@@ -120,14 +129,14 @@ bool ota_can_rollback(void)
 
 ivts_err_t ota_schedule_rollback(void)
 {
-    if (!ota_can_rollback()) { return IVTS_ERR_INVALID_STATE; }
+    if (!ota_can_rollback())
+    {
+        return IVTS_ERR_INVALID_STATE;
+    }
     return esp_ota_mark_app_invalid_rollback() == ESP_OK ? IVTS_OK : IVTS_ERR_INVALID_STATE;
 }
 
-const char *ota_running_version(void)
-{
-    return esp_app_get_description()->version;
-}
+const char *ota_running_version(void) { return esp_app_get_description()->version; }
 
 const char *ota_running_partition(void)
 {

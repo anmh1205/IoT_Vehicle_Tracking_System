@@ -16,15 +16,16 @@
 #include "ivts_core/model/obd.h"
 
 /** @brief Startup settings copied by value. The sink context must outlive the OBD task. */
-typedef struct {
-    ivts_sink_t sink;              /**< Destination for OBD link, sample and diagnostic events. */
-    char        target_addr[18];   /**<
+typedef struct
+{
+    ivts_sink_t sink; /**< Destination for OBD link, sample and diagnostic events. */
+    char target_addr[18]; /**<
      * NUL-terminated target address in colon-separated hex, or empty for discovery by service or name.
      */
-    uint16_t    poll_ms;           /**< Target poll interval in ms. App range is 200–10000 ms. */
-    uint16_t    diag_period_s;     /**< Delay in seconds after a diagnostic round before the next is due. */
-    uint8_t     task_prio;         /**< FreeRTOS priority for the OBD task. */
-    uint32_t    task_stack;        /**< OBD task stack size in bytes. */
+    uint16_t poll_ms; /**< Target poll interval in ms. App range is 200–10000 ms. */
+    uint16_t diag_period_s; /**< Delay in seconds after a diagnostic round before the next is due. */
+    uint8_t task_prio; /**< FreeRTOS priority for the OBD task. */
+    uint32_t task_stack; /**< OBD task stack size in bytes. */
 } obd_cfg_t;
 
 /**
@@ -81,5 +82,5 @@ bool obd_is_stopped(void);
  * @retval IVTS_ERR_INVALID_STATE The mutex is unavailable. Outputs are unchanged.
  * @note Context: App task. Waits on the snapshot mutex without a fixed timeout.
  */
-ivts_err_t obd_diag_copy(ivts_obd_readiness_t *rd, ivts_dtc_list_t *stored,
-                         ivts_dtc_list_t *pending, ivts_dtc_list_t *permanent);
+ivts_err_t obd_diag_copy(ivts_obd_readiness_t *rd, ivts_dtc_list_t *stored, ivts_dtc_list_t *pending,
+                         ivts_dtc_list_t *permanent);

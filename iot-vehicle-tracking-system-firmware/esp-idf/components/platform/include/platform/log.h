@@ -42,7 +42,7 @@
 #define IVTS_LOGI(tag, ...) ESP_LOGI(tag, __VA_ARGS__) /**< Emit an event, milestone or status line. */
 #define IVTS_LOGD(tag, ...) ESP_LOGD(tag, __VA_ARGS__) /**< Emit debug detail when enabled for the tag. */
 
-#define IVTS_LOG_TAGS { "board", "modem", "at", "storage", "obd", "ota", "app", "sys" } /**< Tags for DEBUG. */
+#define IVTS_LOG_TAGS {"board", "modem", "at", "storage", "obd", "ota", "app", "sys"} /**< Tags for DEBUG. */
 
 #define IVTS_LOG_OK(value) ((value) ? "ok" : "fail") /**< Render a success flag as ok or fail. */
 #define IVTS_LOG_YES(value) ((value) ? "yes" : "no") /**< Render a boolean as yes or no. */
