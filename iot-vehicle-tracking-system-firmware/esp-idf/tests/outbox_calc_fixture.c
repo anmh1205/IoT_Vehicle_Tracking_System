@@ -1,3 +1,10 @@
+/**
+ * @file outbox_calc_fixture.c
+ * @brief Check the control-message priority order for every selectable message class.
+ *
+ * The host main routine calls the stateless app selector with caller-owned booleans. No queues,
+ * shared state or worker threads are created; boundary intent has priority over lower-ranked traffic.
+ */
 #include <assert.h>
 #include "publish/publish.h"
 

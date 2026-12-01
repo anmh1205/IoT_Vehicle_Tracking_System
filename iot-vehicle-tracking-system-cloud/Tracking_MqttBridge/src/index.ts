@@ -1,7 +1,7 @@
 import { connectMqtt, disconnectMqtt, getClient } from './mqtt/client';
 import { trackDeviceSubscriptions } from './mqtt/subscriptions';
 import { installBridgeIngress } from './mqtt/ingress';
-import { handleRawData } from './handlers/rawdata.handler';
+import { handleRawData, handleRawDataBatch } from './handlers/rawdata.handler';
 import { handleStatus } from './handlers/status.handler';
 import { handleEvent } from './handlers/event.handler';
 import { handleFirmware } from './handlers/firmware.handler';
@@ -99,6 +99,9 @@ const routeMessage = async (topic: string, message: Buffer): Promise<void> => {
   switch (suffix) {
     case 'rawdata':
       await handleRawData(deviceId, message);
+      return;
+    case 'rawdata/batch':
+      await handleRawDataBatch(deviceId, message);
       return;
     case 'status':
       await handleStatus(deviceId, message);

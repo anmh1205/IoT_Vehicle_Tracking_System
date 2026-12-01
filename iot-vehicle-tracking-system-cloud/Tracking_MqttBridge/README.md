@@ -1,0 +1,33 @@
+# MQTT Bridge RAW telemetry
+
+The Bridge subscribes to live `v1/+/rawdata` at QoS 0 and offline
+`v1/+/rawdata/batch` at QoS 1. Deploy the Bridge and allow the batch subscription
+and each tracker's device-scoped batch publish in the broker ACL before rolling
+out firmware that uses the new topic.
+
+A batch is UTF-8 JSON with the envelope `{"v":1,"records":[...]}`, up to 8,192
+bytes including the envelope and 1–32 RAW objects in capture order. The firmware
+keeps each batch within one capture boot and session. Each object carries its
+own device ID, token and capture identity, just as on `rawdata`.
+
+The Bridge rejects malformed or unsupported envelopes. Inside a valid envelope,
+it runs each object through the single RAW schema, topic scope and device
+authentication checks. It skips rejected objects and logs the accepted, rejected
+and unfinished counts. Accepted records go through the shared telemetry history
+path in array order. A resolved session can receive historical samples. Samples
+without a resolved session are forwarded as unlinked history. Replay bypasses
+live state changes, geofence checks and live alert evaluation. The backend uses
+`live_mutation=false` to suppress live position events.
+
+Firmware derives `metadata.message_id` from device ID, capture boot ID and
+sequence. PostgreSQL session receipts deduplicate `(session_id, message_id)`
+before updating aggregates. The backend inserts RAW history into `event_logs`
+with `ON CONFLICT DO NOTHING` against the existing unique device/message index.
+These constraints apply even when the same sample arrives in different batches
+or through live RAW. The existing VictoriaMetrics and VictoriaLogs writes run
+per delivery.
+
+The tracker advances its SD queue on the broker's PUBACK. The Bridge handles
+the batch before returning its own PUBACK to the broker. RAW history still
+travels to the backend on the existing QoS 0 internal data topic, so these
+acknowledgments do not confirm a committed PostgreSQL history row.

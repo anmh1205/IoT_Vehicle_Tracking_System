@@ -21,7 +21,7 @@ class Reliability(unittest.TestCase):
             [FIRMWARE / "tests" / "reliability_fixture.c", *sorted((storage / "src/queue").glob("*.c")),
              modem / "at/at_parser.c", modem / "at/at_engine.c", modem / "mqtt/mqtt_rx.c", modem / "mqtt/mqtt_session.c",
              obd / "obd_elm327.c", obd / "obd_pid.c",
-             components / "app/src/session_tracker.c", components / "app/src/app_clock.c", PLATFORM / "src/platform.c", PLATFORM / "src/platform_rtos.c", *sorted(CORE.joinpath("src").rglob("*.c"))],
+             components / "app/src/session/session_tracker.c", components / "app/src/device/app_clock.c", PLATFORM / "src/platform.c", PLATFORM / "src/platform_rtos.c", *sorted(CORE.joinpath("src").rglob("*.c"))],
             ["-D_POSIX_C_SOURCE=200809L", '-DSD_MOUNT="sd"', "-I", PLATFORM / "include", "-I", FIRMWARE / "tests" / "stubs",
              "-I", storage / "include", "-I", storage / "src", "-I", modem, "-I", obd, "-I", components / "obd" / "include",
              "-I", components / "modem" / "include", "-I", components / "app" / "src",
@@ -48,6 +48,9 @@ class Reliability(unittest.TestCase):
     def test_sparse_segment_ids_and_backup_file(self):
         self.run_case("sparse")
 
+    def test_queue_boot_watermark_uses_valid_records_across_wrap(self):
+        self.run_case("boot_watermark")
+
     def test_uart_framing_and_publish_prompt(self):
         self.run_case("uart")
 
@@ -65,3 +68,6 @@ class Reliability(unittest.TestCase):
 
     def test_obd_notifications_pid_readiness_and_dtc(self):
         self.run_case("obd")
+
+    def test_batch_prefix_across_segments(self):
+        self.run_case("batch_prefix")

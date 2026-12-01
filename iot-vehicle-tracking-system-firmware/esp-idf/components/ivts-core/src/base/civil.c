@@ -1,14 +1,23 @@
 /**
- * @file civil.c
+ * @file src/base/civil.c
  * @brief Gregorian calendar conversion for UTC times and Unix milliseconds.
+ *
+ * Board RTC conversion and modem GNSS and modem clock handling use these helpers.
+ * The app status formatter also converts Unix time. The routines modify only
+ * the caller's output and do not consult a hardware clock or time zone.
  */
 #include "ivts_core/base/civil.h"
 #include <stdbool.h>
 #include <stddef.h>
 
-/* The algorithm days_from_civil / civil_from_days (Howard Hinnant, public domain). */
+/**
+ * @brief Compute Unix epoch days using March-based Gregorian years.
+ *
+ * The conversion uses Howard Hinnant's public-domain calendar algorithms.
+ */
 static int64_t days_from_civil(int64_t y, unsigned m, unsigned d)
 {
+    /* A March-based year places the variable-length February at the end of the year. */
     y -= (m <= 2u) ? 1 : 0;
     int64_t era = (y >= 0 ? y : y - 399) / 400;
     unsigned yoe = (unsigned)(y - era * 400);
@@ -18,17 +27,20 @@ static int64_t days_from_civil(int64_t y, unsigned m, unsigned d)
     return era * 146097 + (int64_t)doe - 719468;
 }
 
+/** @brief Apply the Gregorian leap-year rule. */
 static bool leap(unsigned y) { return (y % 4u == 0u && y % 100u != 0u) || y % 400u == 0u; }
 
 ivts_err_t ivts_civil_to_unix_ms(const ivts_civil_t *c, uint64_t *out)
 {
     static const uint8_t mdays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    if (c == NULL || out == NULL || c->year < 1970u || c->year > 2099u || c->month < 1u ||
-        c->month > 12u || c->day < 1u || c->hour > 23u || c->min > 59u || c->sec > 59u || c->ms > 999u) {
+    if (c == NULL || out == NULL || c->year < 1970u || c->year > 2099u || c->month < 1u || c->month > 12u ||
+        c->day < 1u || c->hour > 23u || c->min > 59u || c->sec > 59u || c->ms > 999u)
+    {
         return IVTS_ERR_INVALID_ARG;
     }
     unsigned dim = mdays[c->month - 1u] + ((c->month == 2u && leap(c->year)) ? 1u : 0u);
-    if (c->day > dim) {
+    if (c->day > dim)
+    {
         return IVTS_ERR_INVALID_ARG;
     }
     int64_t days = days_from_civil(c->year, c->month, c->day);

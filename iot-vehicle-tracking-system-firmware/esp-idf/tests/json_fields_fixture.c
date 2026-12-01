@@ -1,3 +1,10 @@
+/**
+ * @file json_fields_fixture.c
+ * @brief Check typed JSON field extraction, escaping and bounded identifier handling.
+ *
+ * The host main routine owns one input string, token array and output buffers. There is no shared
+ * state or threading; extraction must reject invalid types and overflow without accepting truncated IDs.
+ */
 #include <assert.h>
 #include <string.h>
 #include "ivts_core/payload/json_fields.h"
@@ -9,7 +16,7 @@ int main(void)
     ivts_jtok_t tokens[20];
     int count = ivts_json_parse(json, sizeof json - 1u, tokens, 20, 4);
     assert(count > 0);
-    const ivts_json_obj_t object = { json, tokens, count, 0 };
+    const ivts_json_obj_t object = {json, tokens, count, 0};
     char output[24];
     uint64_t value = 0;
     bool enabled = true;

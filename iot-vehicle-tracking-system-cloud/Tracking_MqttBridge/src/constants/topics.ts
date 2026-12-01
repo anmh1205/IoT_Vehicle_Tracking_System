@@ -1,5 +1,6 @@
 export const DEVICE_TOPICS = {
   RAW_DATA: 'v1/+/rawdata',
+  RAW_DATA_BATCH: 'v1/+/rawdata/batch',
   STATUS: 'v1/+/status',
   EVENTS: 'v1/+/events',
   FIRMWARE: 'v1/+/firmware',

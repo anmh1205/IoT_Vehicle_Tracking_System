@@ -19,8 +19,8 @@ class Commands(unittest.TestCase):
         build_fixture(
             cls.executable,
             [FIRMWARE / "tests" / "command_fixture.c", *sorted((components / "app/src/command").glob("*.c")),
-             components / "app/src/fw_update.c", components / "app/src/device/app_device.c",
-             components / "modem/src/modem.c", components / "modem/src/slots.c", PLATFORM / "src/platform.c", PLATFORM / "src/platform_rtos.c", *sorted(CORE.joinpath("src").rglob("*.c"))],
+             components / "app/src/fw/fw_update.c", components / "app/src/device/app_device.c",
+             components / "modem/src/modem.c", components / "modem/src/mqtt/mqtt_slots.c", PLATFORM / "src/platform.c", PLATFORM / "src/platform_rtos.c", *sorted(CORE.joinpath("src").rglob("*.c"))],
             ["-D_POSIX_C_SOURCE=200809L", "-ffunction-sections", "-Wl,--gc-sections", *(flag for path in includes for flag in ("-I", path))],
         )
 
@@ -41,6 +41,9 @@ class Commands(unittest.TestCase):
 
     def test_json_and_command_validation(self):
         self.run_case("validation")
+
+    def test_tracking_period_ms_and_legacy_seconds(self):
+        self.run_case("tracking_period")
 
     def run_case(self, case):
         subprocess.run([self.executable, case], check=True, timeout=5)

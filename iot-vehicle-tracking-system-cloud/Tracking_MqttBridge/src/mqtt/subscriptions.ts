@@ -5,6 +5,7 @@ import { logger } from '../infrastructure/logger';
 /**
  * QoS mapping per topic pattern.
  * - rawdata: QoS 0 (high frequency telemetry, losing a few is OK)
+ * - rawdata/batch: QoS 1 (offline replay)
  * - status:  QoS 1 (important state transitions)
  * - events:  QoS 1 (errors/warnings must not be lost)
  * - firmware: QoS 1 (OTA progress is critical)
@@ -12,6 +13,7 @@ import { logger } from '../infrastructure/logger';
  */
 const SUBSCRIPTION_QOS: Record<string, 0 | 1> = {
   [DEVICE_TOPICS.RAW_DATA]: 0,
+  [DEVICE_TOPICS.RAW_DATA_BATCH]: 1,
   [DEVICE_TOPICS.STATUS]: 1,
   [DEVICE_TOPICS.EVENTS]: 1,
   [DEVICE_TOPICS.FIRMWARE]: 1,

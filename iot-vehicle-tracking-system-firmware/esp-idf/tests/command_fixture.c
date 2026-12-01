@@ -1,12 +1,19 @@
+/**
+ * @file command_fixture.c
+ * @brief Exercise command validation, receipt durability and completion using adapter substitutes.
+ *
+ * The host thread owns mock time, telemetry, NVS copies, ACK counters and rollback state.
+ * Scenarios call the real inbox synchronously; retries must preserve deduplication and receipt-before-ACK order.
+ */
 #include "esp_timer.h"
 #include <assert.h>
 #include <string.h>
 #include "app_internal.h"
 #include "device/device.h"
-#include "telemetry.h"
+#include "session/telemetry.h"
 #include "command/command.h"
 #include "publish/publish.h"
-#include "session_tracker.h"
+#include "session/session_tracker.h"
 #include "esp_system.h"
 #include "ivts_core/payload/json_reader.h"
 #include "modem_internal.h"
@@ -14,17 +21,18 @@
 #include "storage/storage.h"
 #include "persist/persist.h"
 
-static uint64_t s_now = 1u;
+static uint64_t s_now = 1u; /**< Scenario-owned monotonic time in milliseconds. */
 
-static ivts_cmd_receipts_t s_saved_receipts;
+static ivts_cmd_receipts_t s_saved_receipts; /**< Fixture NVS copy of successful command IDs. */
 static bool s_read_fails, s_write_fails, s_cloud_available = true;
-static ivts_restart_intent_t s_restart_intent;
+static ivts_restart_intent_t s_restart_intent; /**< Fixture NVS copy of restart identity and rollback origin. */
 static unsigned s_ack_count, s_location_count, s_config_writes, s_restarts;
-static const char *s_running_slot = "factory";
+static const char *s_running_slot =
+    "factory"; /**< Borrowed current partition label used to model reboot and rollback. */
 static bool s_rollback_available, s_rollback_write_fails;
 static unsigned s_rollback_attempts;
-static const char *s_ack_status, *s_ack_reason;
-static ivts_telemetry_t s_telemetry;
+static const char *s_ack_status, *s_ack_reason; /**< Borrowed completion status captured by the publish substitute. */
+static ivts_telemetry_t s_telemetry; /**< Mutable fixture-owned sensor and device view borrowed by real app modules. */
 
 int64_t esp_timer_get_time(void) { return 0; }
 uint64_t app_now(void) { return s_now; }
@@ -37,6 +45,7 @@ esp_err_t modem_task_start(const modem_cfg_t *cfg)
     return ESP_OK;
 }
 
+/** @brief Assert command-pending notifications from the modem FIFO. */
 static ivts_err_t event_sink(void *ctx, const ivts_event_t *ev)
 {
     (void)ctx;
@@ -47,7 +56,10 @@ static ivts_err_t event_sink(void *ctx, const ivts_event_t *ev)
 bool app_messages_publish_command_ack(const char *id, const char *status, const char *reason)
 {
     assert(id[0] != '\0' && status != NULL);
-    if (!s_cloud_available) { return false; }
+    if (!s_cloud_available)
+    {
+        return false;
+    }
     s_ack_count++;
     s_ack_status = status;
     s_ack_reason = reason;
@@ -56,7 +68,10 @@ bool app_messages_publish_command_ack(const char *id, const char *status, const 
 
 bool app_messages_publish_location(void)
 {
-    if (!s_cloud_available) { return false; }
+    if (!s_cloud_available)
+    {
+        return false;
+    }
     s_location_count++;
     return true;
 }
@@ -86,14 +101,20 @@ ivts_err_t app_records_tracking_save(bool enabled)
 
 ivts_err_t app_records_command_receipts_load(ivts_cmd_receipts_t *out)
 {
-    if (s_read_fails) { return IVTS_ERR_IO; }
+    if (s_read_fails)
+    {
+        return IVTS_ERR_IO;
+    }
     *out = s_saved_receipts;
     return out->next != 0u || out->id[0][0] != '\0' ? IVTS_OK : IVTS_ERR_NOT_FOUND;
 }
 
 ivts_err_t app_records_command_receipts_save(const ivts_cmd_receipts_t *in)
 {
-    if (s_write_fails) { return IVTS_ERR_IO; }
+    if (s_write_fails)
+    {
+        return IVTS_ERR_IO;
+    }
     s_saved_receipts = *in;
     return IVTS_OK;
 }
@@ -111,6 +132,13 @@ ivts_err_t app_records_restart_intent_save(const ivts_restart_intent_t *intent)
 }
 
 const char *ota_running_version(void) { return "v1"; }
+bool ota_running(void) { return false; }
+ivts_err_t app_records_ota_intent_save(const ivts_ota_intent_t *intent)
+{
+    (void)intent;
+    assert(false && "unexpected OTA intent");
+    return IVTS_ERR_FAIL;
+}
 const char *ota_running_partition(void) { return s_running_slot; }
 bool ota_can_rollback(void) { return s_rollback_available; }
 ivts_err_t ota_schedule_rollback(void)
@@ -130,12 +158,14 @@ ivts_err_t ota_start(const ivts_ota_cmd_t *cmd, uint16_t battery_mv, uint16_t mi
     return IVTS_ERR_FAIL;
 }
 
+/** @brief Insert one command JSON into the real modem FIFO and run inbox handling. */
 static void receive(const char *json)
 {
     modem_cmd_store(json, strlen(json));
     app_cmd_handle();
 }
 
+/** @brief Run command completion and check the emitted ACK status and optional failure reason. */
 static void ack(const char *status, const char *reason)
 {
     unsigned before = s_ack_count;
@@ -146,9 +176,11 @@ static void ack(const char *status, const char *reason)
     assert(!app_cmd_pending());
 }
 
+/** @brief Check deduplication and receipt-read and checkpoint failures around command execution. */
 static void check_receipts(void)
 {
-    const char *first = "{\"command_id\":\"41\",\"command\":\"update_config\",\"params\":{\"tracking_interval_s\":\"5\"}}";
+    const char *first =
+        "{\"command_id\":\"41\",\"command\":\"update_config\",\"params\":{\"tracking_interval_s\":\"5\"}}";
     s_write_fails = true;
     receive(first);
     assert(app_device_config()->tracking_interval_s == 5u && s_config_writes == 1u);
@@ -177,6 +209,7 @@ static void check_receipts(void)
     assert(!app_device_tracking_enabled());
 }
 
+/** @brief Check GNSS demand, publication completion and command acknowledgment for a location request. */
 static void check_location(void)
 {
     const char *first = "{\"command_id\":77,\"command\":\"request_location\"}";
@@ -213,6 +246,7 @@ static void check_location(void)
     ack("failed", "location_publish_failed");
 }
 
+/** @brief Check that restart waits for receipt persistence and ACK or deadline completion. */
 static void check_reboot(void)
 {
     const char *command = "{\"command_id\":80,\"command\":\"reboot\"}";
@@ -232,9 +266,11 @@ static void check_reboot(void)
     assert(s_restarts == 1u);
 }
 
+/** @brief Check bounded command FIFO ordering, overflow and small-destination handling. */
 static void check_fifo(void)
 {
-    for (char value = 'a'; value <= 'e'; value++) {
+    for (char value = 'a'; value <= 'e'; value++)
+    {
         modem_cmd_store(&value, sizeof value);
     }
     assert(modem_cmd_dropped() == 1u);
@@ -243,7 +279,8 @@ static void check_fifo(void)
     assert(modem_cmd_take(&value, 0u, &len) == IVTS_ERR_FULL);
     assert(modem_cmd_take(&value, 1u, &len) == IVTS_OK && len == 1u && value == 'a');
     modem_cmd_store("f", 1u);
-    for (char next = 'b'; next <= 'd'; next++) {
+    for (char next = 'b'; next <= 'd'; next++)
+    {
         assert(modem_cmd_take(&value, 1u, &len) == IVTS_OK && len == 1u && value == next);
     }
     assert(modem_cmd_take(&value, 1u, &len) == IVTS_OK && len == 1u && value == 'f');
@@ -254,6 +291,7 @@ static void check_fifo(void)
     assert(modem_cmd_take(&value, 1u, &len) == IVTS_ERR_NOT_FOUND);
 }
 
+/** @brief Check durable rollback intent and avoid repeating a completed slot change after reset. */
 static void check_rollback(void)
 {
     const char *command = "{\"command_id\":81,\"command\":\"manual_rollback\"}";
@@ -269,7 +307,7 @@ static void check_rollback(void)
     s_rollback_write_fails = false;
     receive(command);
     assert(s_rollback_attempts == 2u);
-    /* Mất nguồn sau khi bootloader đã đổi slot nhưng trước khi lưu kết quả command. */
+    /* Power loss after boot slot selection but before the command result is saved. */
     app_cmd_init();
     s_running_slot = "ota_0";
     receive(command);
@@ -277,11 +315,13 @@ static void check_rollback(void)
     assert(s_rollback_attempts == 2u && s_restarts == 0u);
 }
 
+/** @brief Reject malformed JSON, duplicate fields and invalid configuration values. */
 static void check_validation(void)
 {
     ivts_jtok_t token[4];
     static const char *const invalid[] = {"01", "1.", "-", "1e+", "1a", "1+2"};
-    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++)
+    {
         assert(ivts_json_parse(invalid[i], strlen(invalid[i]), token, 4u, 4u) < 0);
     }
     const char *number = "-0.3E-10";
@@ -297,11 +337,48 @@ static void check_validation(void)
     assert(!app_cmd_pending());
 }
 
+/** @brief Check millisecond precedence, range limits and explicit tracking provenance. */
+static void check_tracking_period(void)
+{
+    assert(app_device_config()->tracking_interval_ms == 500u);
+    assert(app_device_config()->tracking_source == IVTS_TRACKING_DEFAULT);
+    receive("{\"command_id\":1,\"command\":\"update_config\",\"params\":{\"tracking_interval_s\":7}}");
+    ack("acknowledged", NULL);
+    assert(app_device_config()->tracking_interval_ms == 7000u);
+    assert(app_device_config()->tracking_source == IVTS_TRACKING_CONFIG);
+    receive("{\"command_id\":2,\"command\":\"update_config\",\"params\":{"
+            "\"tracking_interval_ms\":200,\"tracking_interval_s\":12}}");
+    ack("acknowledged", NULL);
+    assert(app_device_config()->tracking_interval_ms == 200u);
+    receive("{\"command_id\":3,\"command\":\"update_config\",\"params\":{"
+            "\"tracking_interval_ms\":199,\"tracking_interval_s\":12}}");
+    ack("failed", "invalid_config");
+    receive("{\"command_id\":4,\"command\":\"update_config\",\"params\":{\"tracking_interval_ms\":3600001}}");
+    ack("failed", "invalid_config");
+    receive("{\"command_id\":5,\"command\":\"update_config\",\"params\":{\"tracking_interval_s\":0}}");
+    ack("failed", "invalid_config");
+    assert(app_device_config()->tracking_interval_ms == 200u && s_config_writes == 2u);
+    receive("{\"command_id\":6,\"command\":\"update_config\",\"params\":{\"tracking_interval_ms\":3600000}}");
+    ack("acknowledged", NULL);
+    assert(app_device_config()->tracking_interval_ms == 3600000u);
+    ivts_config_t draft = *app_device_config();
+    draft.tracking_interval_ms = 1000u;
+    draft.tracking_source = IVTS_TRACKING_V2_UNKNOWN;
+    app_device_set_config(&draft);
+    receive("{\"command_id\":7,\"command\":\"update_config\",\"params\":{\"heartbeat_interval_s\":60}}");
+    ack("acknowledged", NULL);
+    assert(app_device_config()->tracking_source == IVTS_TRACKING_V2_UNKNOWN);
+    receive("{\"command_id\":8,\"command\":\"update_config\",\"params\":{\"tracking_interval_ms\":1000}}");
+    ack("acknowledged", NULL);
+    assert(app_device_config()->tracking_interval_ms == 1000u);
+    assert(app_device_config()->tracking_source == IVTS_TRACKING_CONFIG);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
-    modem_cfg_t modem = {.sink = {.fn = event_sink}, .client_id = "tracker", .device_id = "tracker",
-                         .command_subscribe_enabled = true};
+    modem_cfg_t modem = {
+        .sink = {.fn = event_sink}, .client_id = "tracker", .device_id = "tracker", .command_subscribe_enabled = true};
     assert(modem_init(&modem) == IVTS_OK);
     ivts_config_t config;
     ivts_config_defaults(&config);
@@ -313,12 +390,37 @@ int main(int argc, char **argv)
     app_device_set_config(&config);
     app_device_set_tracking_enabled(true);
     app_cmd_init();
-    if (strcmp(argv[1], "receipts") == 0) { check_receipts(); }
-    else if (strcmp(argv[1], "location") == 0) { check_location(); }
-    else if (strcmp(argv[1], "reboot") == 0) { check_reboot(); }
-    else if (strcmp(argv[1], "rollback") == 0) { check_rollback(); }
-    else if (strcmp(argv[1], "fifo") == 0) { check_fifo(); }
-    else if (strcmp(argv[1], "validation") == 0) { check_validation(); }
-    else { assert(false && "unknown test case"); }
+    if (strcmp(argv[1], "receipts") == 0)
+    {
+        check_receipts();
+    }
+    else if (strcmp(argv[1], "location") == 0)
+    {
+        check_location();
+    }
+    else if (strcmp(argv[1], "reboot") == 0)
+    {
+        check_reboot();
+    }
+    else if (strcmp(argv[1], "rollback") == 0)
+    {
+        check_rollback();
+    }
+    else if (strcmp(argv[1], "fifo") == 0)
+    {
+        check_fifo();
+    }
+    else if (strcmp(argv[1], "validation") == 0)
+    {
+        check_validation();
+    }
+    else if (strcmp(argv[1], "tracking_period") == 0)
+    {
+        check_tracking_period();
+    }
+    else
+    {
+        assert(false && "unknown test case");
+    }
     return 0;
 }

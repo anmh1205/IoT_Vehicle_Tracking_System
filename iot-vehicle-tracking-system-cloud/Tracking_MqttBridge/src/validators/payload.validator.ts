@@ -203,6 +203,13 @@ export const rawDataSchema = rawDataPayloadBaseSchema.transform((payload) =>
   normalizeMetadata(payload),
 );
 
+export const RAW_DATA_BATCH_MAX_BYTES = 8192;
+
+export const rawDataBatchSchema = z.object({
+  v: z.literal(1),
+  records: z.array(z.unknown()).min(1).max(32),
+});
+
 export const statusSchema = statusPayloadBaseSchema.transform((payload) =>
   normalizeMetadata(payload),
 );

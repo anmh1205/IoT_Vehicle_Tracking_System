@@ -1,22 +1,24 @@
 /**
- * @file app_link.c
+ * @file src/device/app_link.c
  * @brief Last observed modem and broker availability for app policy.
  *
- * Update link state on the app task. Callers use the broker-up result to gate
- * MQTT publishes and connection-sensitive operations.
+ * Dispatch and the sleep controller update the app-task snapshot. Publishing and runtime
+ * use it to gate connection-sensitive operations. The modem owns the live connection and
+ * reports its state separately.
  */
 #include "device/device.h"
 
-static ivts_link_t s_link;
+/* The app task owns this snapshot. Dispatch samples the modem state separately. */
+static ivts_link_t s_link; /**< Last link observation owned by the app task. */
 
 bool app_link_update(ivts_link_t link)
 {
-    if (s_link == link) { return false; }
+    if (s_link == link)
+    {
+        return false;
+    }
     s_link = link;
     return true;
 }
 
-bool app_link_is_broker_up(void)
-{
-    return s_link == IVTS_LINK_BROKER_UP;
-}
+bool app_link_is_broker_up(void) { return s_link == IVTS_LINK_BROKER_UP; }
