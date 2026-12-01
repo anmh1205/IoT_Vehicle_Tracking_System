@@ -30,7 +30,7 @@ Sự kiện được sao chép theo giá trị và có kích thước tối đa 
 
 - Chân, địa chỉ I2C, hệ số ADC và cực tính PWRKEY nằm trong bản wiring PCB. INT1 nối GPIO36. Khi cần wake theo IMU, FSM chọn light sleep. Deep sleep trên PCB hiện tại thức bằng timer. [Pin map](components/board/include/board/board_hw.h) · [Wake IMU](components/board/src/power/wake.c)
 - LIS3DSH dùng state machine SM1 để phát ngắt chốt. Đọc OUTS1 nhả ngắt. DS3231M báo thời gian đáng tin khi OSF đã xóa và ngày đạt mốc cấu hình. [LIS3DSH](components/board/src/drivers/lis3dsh.c) · [RTC](components/board/src/drivers/ds3231.c)
-- PWRKEY dùng GPIO34. GPIO35 đã nối RESET và hiện chưa được dùng. PCB dùng hai chân này với biến thể ESP32-S3 phù hợp vì GPIO33–37 có thể dành cho octal PSRAM. SIM7600 đọc GNSS bằng `AT+CGNSSINFO`, với `AT+CGPSINFO` là đường dự phòng. [Pin map](components/board/include/board/board_hw.h) · [GNSS](components/modem/src/services/gnss.c)
+- PCB hiện tại dùng chip trần ESP32-S3R8: CTS/PWRKEY/RESET/INT1/INT2 trên GPIO33–37 xung đột với octal PSRAM trong package dù PSRAM đã tắt. Firmware tạm dừng đọc trục IMU định kỳ, chỉ đọc một lần khi xử lý latch INT1; GPIO33/35/37 là input không pull và không ngắt, không drive RESET. PWRKEY GPIO34 giữ nguyên. Cần sửa PCB và cố định SA0; xem [Known hardware issue](components/board/README.md#known-hardware-issue). SIM7600 đọc GNSS bằng `AT+CGNSSINFO`, với `AT+CGPSINFO` là đường dự phòng. [Pin map](components/board/include/board/board_hw.h) · [GNSS](components/modem/src/services/gnss.c)
 
 ## Hợp đồng giữ qua refactor
 
