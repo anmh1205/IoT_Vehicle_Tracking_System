@@ -325,10 +325,7 @@ static void app_task_run(void *arg)
     uint64_t next_tick_at_ms = app_now() + APP_TICK_MS;
 #if CONFIG_IVTS_PORTAL_ENABLE
     int console_flags = fcntl(STDIN_FILENO, F_GETFL, 0);
-    if (console_flags >= 0)
-    {
-        (void)fcntl(STDIN_FILENO, F_SETFL, console_flags | O_NONBLOCK);
-    }
+    bool console_ready = console_flags >= 0 && fcntl(STDIN_FILENO, F_SETFL, console_flags | O_NONBLOCK) == 0;
     char console_line[32] = {0};
     size_t console_len = 0;
     bool console_overflow = false;
@@ -358,7 +355,7 @@ static void app_task_run(void *arg)
         }
         run_periodic_services(now);
 #if CONFIG_IVTS_PORTAL_ENABLE
-        if (console_flags >= 0 && board_usb_is_connected())
+        if (console_ready && board_usb_is_connected())
         {
             char byte;
             unsigned budget = 64u;
