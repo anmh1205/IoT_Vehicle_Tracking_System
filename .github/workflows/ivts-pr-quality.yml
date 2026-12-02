@@ -106,6 +106,7 @@ jobs:
       - run: flutter test
 
   firmware-quality:
+    name: firmware-quality (${{ matrix.project }}, ${{ matrix.idf }}${{ matrix.portal && ', portal' || '' }})
     needs: changed
     if: needs.changed.outputs.firmware == 'true'
     runs-on: ubuntu-latest
@@ -115,8 +116,13 @@ jobs:
         include:
           - project: esp-idf
             idf: v5.5.3
+            portal: false
+          - project: esp-idf
+            idf: v5.5.3
+            portal: true
           - project: esp-idf-legacy
             idf: v5.4.1
+            portal: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -158,3 +164,4 @@ jobs:
           esp_idf_version: ${{ matrix.idf }}
           target: esp32s3
           path: iot-vehicle-tracking-system-firmware/${{ matrix.project }}
+          command: idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults${{ matrix.portal && ';sdkconfig.portal.defaults' || '' }}" build

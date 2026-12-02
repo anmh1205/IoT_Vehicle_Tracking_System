@@ -1,0 +1,16 @@
+/** @file config_portal.h
+ * @brief App-task ownership of maintenance, local configuration and trial verification.
+ */
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include "ivts_core/model/telemetry.h"
+
+/** Initialize after device configuration, identity and adapters are composed. */
+void app_portal_init(bool cold_boot);
+/** Service a bounded local mailbox and maintenance deadlines from the app task. */
+void app_portal_tick(uint64_t now_ms, ivts_ignition_t ignition);
+/** Queue a local USB service request; consumed only in a safe maintenance window. */
+void app_portal_request(void);
+/** True while maintenance/trial/restart owns runtime and configuration. */
+bool app_portal_busy(void);

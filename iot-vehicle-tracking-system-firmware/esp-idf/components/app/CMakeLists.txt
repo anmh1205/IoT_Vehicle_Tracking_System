@@ -4,6 +4,7 @@ idf_component_register(
         "src/app.c"
         # Boot composition and policy
         "src/boot/app_boot.c" "src/boot/app_wiring.c" "src/boot/app_config.c"
+        "src/config/config_transaction.c" "src/config/config_portal.c"
         # App task, queue and event dispatch
         "src/runtime/app_task.c" "src/runtime/app_dispatch.c"
         "src/runtime/fsm_actions.c"
@@ -27,5 +28,5 @@ idf_component_register(
         "src/device/gnss_arbiter.c" "src/device/app_clock.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "src"
-    PRIV_REQUIRES ivts-core board storage modem obd ota platform esp_system heap freertos
+    PRIV_REQUIRES ivts-core board storage modem obd ota platform config-portal esp_system heap freertos
 )

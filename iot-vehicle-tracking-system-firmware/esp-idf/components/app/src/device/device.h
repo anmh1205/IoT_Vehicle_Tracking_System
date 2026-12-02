@@ -11,6 +11,9 @@
 #include "ivts_core/model/config.h"
 #include "ivts_core/event/event.h"
 #include <stdint.h>
+/** App-task configuration exclusion shared by independent command and maintenance modules. */
+bool app_device_maintenance_active(void);
+void app_device_set_maintenance_active(bool active);
 
 /**
  * @brief Borrow the current device configuration.

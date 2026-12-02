@@ -11,6 +11,10 @@
 #include <string.h>
 #include "device/device.h"
 #include "storage/storage.h"
+#include "sdkconfig.h"
+#if CONFIG_IVTS_PORTAL_ENABLE
+#include "device/device.h"
+#endif
 
 /** @brief JSON value types accepted by the editable policy map. */
 typedef enum
@@ -66,6 +70,12 @@ static bool apply_policy_field(const ivts_json_obj_t *params, const char *key, c
 
 const char *cmd_config_handle(const cmd_envelope_t *command)
 {
+#if CONFIG_IVTS_PORTAL_ENABLE
+    if (app_device_maintenance_active())
+    {
+        return "config_busy";
+    }
+#endif
     ivts_config_t config = *app_device_config();
     bool present = false;
     uint64_t period;

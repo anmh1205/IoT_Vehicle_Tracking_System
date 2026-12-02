@@ -12,6 +12,10 @@
 #include "platform/log.h"
 #include "modem/modem.h"
 #include "publish/publish.h"
+#include "sdkconfig.h"
+#if CONFIG_IVTS_PORTAL_ENABLE
+#include "device/device.h"
+#endif
 
 #define CMD_TOKEN_CAPACITY 64 /**< Maximum JSON tokens in one command. */
 
@@ -213,6 +217,14 @@ static const command_handler_t k_handlers[] = {
 
 cmd_result_t cmd_table_dispatch(const cmd_envelope_t *command)
 {
+#if CONFIG_IVTS_PORTAL_ENABLE
+    if (app_device_maintenance_active() && command->has_name &&
+        (strcmp(command->name, "ota_update") == 0 || strcmp(command->name, "reboot") == 0 ||
+         strcmp(command->name, "ota_rollback") == 0 || strcmp(command->name, "manual_rollback") == 0))
+    {
+        return (cmd_result_t){.reason = "maintenance_busy"};
+    }
+#endif
     if (!command->has_name)
     {
         return (cmd_result_t){.reason = "malformed"};

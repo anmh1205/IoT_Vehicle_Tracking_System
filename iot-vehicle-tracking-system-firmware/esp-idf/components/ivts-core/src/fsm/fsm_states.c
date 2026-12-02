@@ -62,7 +62,7 @@ static void status_once(ivts_fsm_t *f, ivts_fsm_out_t *out, ivts_ms_t now)
 /** @brief Check whether pending work or an expected broker connection requires staying awake. */
 static bool drained(const ivts_fsm_in_t *in)
 {
-    if (in->ota_active || !in->publish_idle)
+    if (in->ota_active || in->maintenance_active || !in->publish_idle)
     {
         return false;
     }
@@ -118,15 +118,16 @@ static void enter_alarm(ivts_fsm_t *fsm, ivts_fsm_out_t *out, ivts_ms_t now)
 static bool parked_may_sleep(const ivts_fsm_cfg_t *cfg, const ivts_fsm_in_t *in, ivts_ms_t in_state)
 {
     return in_state >= cfg->parked_settle_ms && (drained(in) || (in_state >= cfg->awake_max_ms && in->publish_idle)) &&
-           !in->ota_active;
+           !in->ota_active && !in->maintenance_active;
 }
 
 /** @brief Give the heartbeat request a later step to drain during the normal awake window. */
 static bool heartbeat_may_sleep(const ivts_fsm_cfg_t *cfg, const ivts_fsm_in_t *in, const ivts_fsm_out_t *out,
                                 ivts_ms_t in_state)
 {
-    return (drained(in) && in_state > 0u && (out->actions & IVTS_ACT_PUBLISH_STATUS) == 0u) ||
-           (in_state >= cfg->awake_max_ms && in->publish_idle && !in->ota_active);
+    return !in->maintenance_active &&
+           ((drained(in) && in_state > 0u && (out->actions & IVTS_ACT_PUBLISH_STATUS) == 0u) ||
+            (in_state >= cfg->awake_max_ms && in->publish_idle && !in->ota_active));
 }
 
 /** @brief Enter ignition checking and request GNSS after FSM initialization. */
@@ -249,7 +250,8 @@ static void step_sleep(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivts_fs
         return;
     }
     bool motion_wake = in->motion == IVTS_MOTION_MOVING && cfg->imu_wakeup_enabled;
-    if (in->ignition == IVTS_IGN_ON || (cfg->sleep_enabled && !in->usb_connected) || motion_wake)
+    if (in->ignition == IVTS_IGN_ON || (cfg->sleep_enabled && !in->usb_connected) || motion_wake ||
+        in->maintenance_active)
     {
         ivts_wake_t wake = in->ignition == IVTS_IGN_ON ? IVTS_WAKE_IGNITION
                            : motion_wake               ? IVTS_WAKE_MOTION
