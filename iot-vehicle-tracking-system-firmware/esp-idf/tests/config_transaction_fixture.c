@@ -100,7 +100,7 @@ static void reset_fixture(void)
     s_candidate = s_base;
     strcpy(s_candidate.mqtt_host, "candidate.example");
     ivts_config_t boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_ERR_NOT_FOUND);
+    assert(app_config_txn_boot(&boot, false) == IVTS_ERR_NOT_FOUND);
     assert(!app_config_txn_pending() && !app_config_txn_trial());
     assert(app_config_txn_state() == APP_CONFIG_TXN_NONE && app_config_txn_id()[0] == '\0');
 }
@@ -112,7 +112,7 @@ static ivts_config_t stage_and_boot(void)
     assert(app_config_txn_pending() && !app_config_txn_trial());
     assert(s_config_writes == 0u && strcmp(s_active.mqtt_host, s_base.mqtt_host) == 0);
     ivts_config_t boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_OK);
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK);
     assert(app_config_txn_state() == APP_CONFIG_TXN_TRIAL && app_config_txn_trial());
     assert(strcmp(boot.mqtt_host, s_candidate.mqtt_host) == 0);
     return boot;
@@ -127,7 +127,7 @@ static void successful_confirmation(void)
     assert(strcmp(s_active.mqtt_host, s_candidate.mqtt_host) == 0);
     assert(app_config_txn_confirm() == IVTS_OK && s_config_writes == 1u);
     ivts_config_t boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_OK && !app_config_txn_pending());
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK && !app_config_txn_pending());
     assert(strcmp(boot.mqtt_host, s_candidate.mqtt_host) == 0);
 }
 
@@ -135,14 +135,14 @@ static void attempt_budget(void)
 {
     (void)stage_and_boot();
     ivts_config_t second = s_active;
-    assert(app_config_txn_boot(&second) == IVTS_OK && app_config_txn_trial());
+    assert(app_config_txn_boot(&second, false) == IVTS_OK && app_config_txn_trial());
     assert(strcmp(second.mqtt_host, s_candidate.mqtt_host) == 0);
     ivts_config_t third = s_active;
-    assert(app_config_txn_boot(&third) == IVTS_OK);
+    assert(app_config_txn_boot(&third, false) == IVTS_OK);
     assert(strcmp(third.mqtt_host, s_base.mqtt_host) == 0);
     assert(app_config_txn_state() == APP_CONFIG_TXN_REVERTED && !app_config_txn_pending());
     assert(!app_config_txn_trial() && s_config_writes == 0u);
-    assert(app_config_txn_boot(&third) == IVTS_OK && !app_config_txn_trial());
+    assert(app_config_txn_boot(&third, false) == IVTS_OK && !app_config_txn_trial());
 }
 
 static void failed_checkpoint(unsigned failure)
@@ -153,7 +153,7 @@ static void failed_checkpoint(unsigned failure)
         assert(app_config_txn_stage(&s_base, &s_candidate, "trial-1") == IVTS_ERR_IO);
         assert(!app_config_txn_pending() && s_blob_size == 0u);
         ivts_config_t boot = s_active;
-        assert(app_config_txn_boot(&boot) == IVTS_ERR_NOT_FOUND);
+        assert(app_config_txn_boot(&boot, false) == IVTS_ERR_NOT_FOUND);
         return;
     }
     assert(app_config_txn_stage(&s_base, &s_candidate, "trial-1") == IVTS_OK);
@@ -161,16 +161,16 @@ static void failed_checkpoint(unsigned failure)
     {
         s_fail_record_at = 2u;
         ivts_config_t boot = s_active;
-        assert(app_config_txn_boot(&boot) == IVTS_ERR_IO);
+        assert(app_config_txn_boot(&boot, false) == IVTS_ERR_IO);
         assert(strcmp(boot.mqtt_host, s_base.mqtt_host) == 0 && !app_config_txn_trial());
         assert(app_config_txn_state() == APP_CONFIG_TXN_STAGED && app_config_txn_pending());
         assert(app_config_txn_confirm() == IVTS_ERR_INVALID_STATE);
         s_fail_record_at = 0;
-        assert(app_config_txn_boot(&boot) == IVTS_OK && app_config_txn_trial());
+        assert(app_config_txn_boot(&boot, false) == IVTS_OK && app_config_txn_trial());
         return;
     }
     ivts_config_t boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_OK);
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK);
     s_fail_record_at = failure;
     assert(app_config_txn_confirm() == IVTS_ERR_IO);
     if (failure == 3u)
@@ -182,11 +182,11 @@ static void failed_checkpoint(unsigned failure)
         assert(failure == 4u && s_config_writes == 1u);
         assert(app_config_txn_state() == APP_CONFIG_TXN_COMMITTING);
         assert(strcmp(s_active.mqtt_host, s_candidate.mqtt_host) == 0);
-        assert(app_config_txn_cancel() == IVTS_ERR_INVALID_STATE);
+        assert(app_config_txn_cancel(false) == IVTS_ERR_INVALID_STATE);
     }
     s_fail_record_at = 0;
     boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_OK);
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK);
     if (failure == 3u)
     {
         assert(app_config_txn_trial());
@@ -201,15 +201,15 @@ static void promotion_write_failure(void)
     s_fail_config_at = 1u;
     assert(app_config_txn_confirm() == IVTS_ERR_IO);
     assert(app_config_txn_state() == APP_CONFIG_TXN_COMMITTING && app_config_txn_pending());
-    assert(app_config_txn_cancel() == IVTS_ERR_INVALID_STATE);
+    assert(app_config_txn_cancel(false) == IVTS_ERR_INVALID_STATE);
     assert(strcmp(s_active.mqtt_host, s_base.mqtt_host) == 0);
     s_fail_config_at = 2u;
     ivts_config_t boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_ERR_IO);
-    assert(strcmp(boot.mqtt_host, s_base.mqtt_host) == 0 && !app_config_txn_trial());
+    assert(app_config_txn_boot(&boot, false) == IVTS_ERR_IO);
+    assert(strcmp(boot.mqtt_host, s_candidate.mqtt_host) == 0 && !app_config_txn_trial());
     s_fail_config_at = 0;
     boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_OK);
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK);
     assert(strcmp(boot.mqtt_host, s_candidate.mqtt_host) == 0);
     assert(app_config_txn_state() == APP_CONFIG_TXN_COMMITTED);
 }
@@ -218,12 +218,12 @@ static void cancel_trial(void)
 {
     (void)stage_and_boot();
     s_fail_record_at = s_record_writes + 1u;
-    assert(app_config_txn_cancel() == IVTS_ERR_IO && app_config_txn_pending());
+    assert(app_config_txn_cancel(false) == IVTS_ERR_IO && app_config_txn_pending());
     s_fail_record_at = 0;
-    assert(app_config_txn_cancel() == IVTS_OK && !app_config_txn_pending());
-    assert(app_config_txn_cancel() == IVTS_OK && s_config_writes == 0u);
+    assert(app_config_txn_cancel(false) == IVTS_OK && app_config_txn_pending());
+    assert(app_config_txn_cancel(false) == IVTS_OK && s_config_writes == 0u);
     ivts_config_t boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_OK && !app_config_txn_trial());
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK && !app_config_txn_trial());
     assert(strcmp(boot.mqtt_host, s_base.mqtt_host) == 0);
 }
 
@@ -232,10 +232,10 @@ static void malformed_ledger(ivts_err_t error)
     (void)stage_and_boot();
     s_load_error = error;
     ivts_config_t boot = s_active;
-    assert(app_config_txn_boot(&boot) == error && app_config_txn_pending());
+    assert(app_config_txn_boot(&boot, false) == error && app_config_txn_pending());
     assert(!app_config_txn_trial() && strcmp(boot.mqtt_host, s_base.mqtt_host) == 0);
     assert(app_config_txn_stage(&s_base, &s_candidate, "trial-2") == error);
-    assert(app_config_txn_cancel() == error && app_config_txn_confirm() == error);
+    assert(app_config_txn_cancel(false) == error && app_config_txn_confirm() == error);
     assert(s_config_writes == 0u);
 }
 
@@ -250,7 +250,7 @@ static void stale_base(bool committing)
     }
     strcpy(s_active.apn, "newer-active-apn");
     ivts_config_t boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_ERR_INVALID_STATE);
+    assert(app_config_txn_boot(&boot, false) == IVTS_ERR_INVALID_STATE);
     assert(strcmp(boot.apn, "newer-active-apn") == 0);
     assert(strcmp(s_active.mqtt_host, s_base.mqtt_host) == 0);
     assert(app_config_txn_pending() == committing);
@@ -267,11 +267,11 @@ static void first_provisioning(void)
     s_active_exists = false;
     ivts_config_t boot = stage_and_boot();
     assert(ivts_config_validate(&boot, NULL, 0) == 0u && !s_active_exists);
-    assert(app_config_txn_cancel() == IVTS_OK && !s_active_exists);
+    assert(app_config_txn_cancel(false) == IVTS_OK && !s_active_exists);
     boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_OK && boot.auth_token[0] == '\0');
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK && boot.auth_token[0] == '\0');
     assert(app_config_txn_stage(&s_base, &s_candidate, "first-setup") == IVTS_OK);
-    assert(app_config_txn_boot(&boot) == IVTS_OK);
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK);
     assert(app_config_txn_confirm() == IVTS_OK && s_active_exists);
 }
 
@@ -282,15 +282,15 @@ static void idempotent_stage(void)
     assert(app_config_txn_stage(&s_base, &s_candidate, "trial-2") == IVTS_ERR_INVALID_STATE);
     assert(app_config_txn_confirm() == IVTS_ERR_INVALID_STATE);
     ivts_config_t boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_OK);
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK);
     assert(app_config_txn_stage(&s_base, &s_candidate, "trial-1") == IVTS_OK && s_record_writes == 2u);
 }
 
 static void validate_inputs(void)
 {
-    assert(app_config_txn_boot(NULL) == IVTS_ERR_INVALID_ARG);
+    assert(app_config_txn_boot(NULL, false) == IVTS_ERR_INVALID_ARG);
     assert(app_config_txn_confirm() == IVTS_ERR_INVALID_STATE);
-    assert(app_config_txn_cancel() == IVTS_ERR_INVALID_STATE);
+    assert(app_config_txn_cancel(false) == IVTS_ERR_INVALID_STATE);
     assert(app_config_txn_stage(NULL, &s_candidate, "id") == IVTS_ERR_INVALID_ARG);
     assert(app_config_txn_stage(&s_base, NULL, "id") == IVTS_ERR_INVALID_ARG);
     assert(app_config_txn_stage(&s_base, &s_candidate, NULL) == IVTS_ERR_INVALID_ARG);
@@ -323,23 +323,110 @@ static void canonical_comparison(void)
     }
     assert(app_config_txn_stage(&s_base, &noisy, "same") == IVTS_ERR_INVALID_ARG);
     assert(app_config_txn_stage(&s_base, &s_candidate, "trial-1") == IVTS_OK);
-    assert(app_config_txn_boot(&noisy) == IVTS_OK && app_config_txn_trial());
+    assert(app_config_txn_boot(&noisy, false) == IVTS_OK && app_config_txn_trial());
     assert(strcmp(noisy.mqtt_host, s_candidate.mqtt_host) == 0);
 }
 
 static void ambiguous_write(void)
 {
     s_ambiguous_record_at = 1u;
-    assert(app_config_txn_stage(&s_base, &s_candidate, "trial-1") == IVTS_ERR_IO);
+    assert(app_config_txn_stage(&s_base, &s_candidate, "trial-1") == IVTS_OK);
     assert(app_config_txn_pending() && app_config_txn_state() == APP_CONFIG_TXN_STAGED);
     assert(app_config_txn_stage(&s_base, &s_candidate, "other") == IVTS_ERR_INVALID_STATE);
     ivts_config_t boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_OK && app_config_txn_trial());
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK && app_config_txn_trial());
     s_ambiguous_record_at = s_record_writes + 2u;
-    assert(app_config_txn_confirm() == IVTS_ERR_IO);
-    assert(app_config_txn_state() == APP_CONFIG_TXN_COMMITTED && !app_config_txn_pending());
+    assert(app_config_txn_confirm() == IVTS_OK);
+    assert(app_config_txn_state() == APP_CONFIG_TXN_COMMITTED && !app_config_txn_pending() && !app_config_txn_trial());
     boot = s_active;
-    assert(app_config_txn_boot(&boot) == IVTS_OK && strcmp(boot.mqtt_host, s_candidate.mqtt_host) == 0);
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK && strcmp(boot.mqtt_host, s_candidate.mqtt_host) == 0);
+}
+
+static void identity_attempt_budget(bool change_identity)
+{
+    if (change_identity)
+    {
+        strcpy(s_candidate.device_id, "candidate-device");
+    }
+    assert(app_config_txn_stage(&s_base, &s_candidate, "identity-budget") == IVTS_OK);
+    ivts_config_t boot = s_active;
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK);
+    boot = s_active;
+    assert(app_config_txn_boot(&boot, true) == IVTS_OK);
+    unsigned checkpoints = s_record_writes;
+    boot = s_active;
+    assert(app_config_txn_boot(&boot, true) == IVTS_OK);
+    if (change_identity)
+    {
+        assert(app_config_txn_trial() && s_record_writes == checkpoints);
+        assert(strcmp(boot.device_id, "candidate-device") == 0);
+        assert(app_config_txn_cancel(true) == IVTS_ERR_INVALID_STATE);
+        boot = s_active;
+        assert(app_config_txn_boot(&boot, false) == IVTS_OK);
+    }
+    assert(!app_config_txn_trial() && app_config_txn_state() == APP_CONFIG_TXN_REVERTED);
+    assert(strcmp(boot.device_id, s_base.device_id) == 0);
+    assert(strcmp(boot.mqtt_host, s_base.mqtt_host) == 0);
+}
+
+static void staged_identity_data(void)
+{
+    strcpy(s_candidate.device_id, "candidate-device");
+    assert(app_config_txn_stage(&s_base, &s_candidate, "staged-identity") == IVTS_OK);
+    ivts_config_t boot = s_active;
+    assert(app_config_txn_boot(&boot, true) == IVTS_ERR_INVALID_STATE);
+    assert(strcmp(boot.device_id, s_base.device_id) == 0);
+    assert(app_config_txn_state() == APP_CONFIG_TXN_REVERTED && !app_config_txn_pending());
+}
+
+static void rollback_identity_data(bool checkpoint_failure)
+{
+    strcpy(s_candidate.device_id, "candidate-device");
+    (void)stage_and_boot();
+    assert(app_config_txn_cancel(false) == IVTS_OK);
+    assert(app_config_txn_state() == APP_CONFIG_TXN_REVERTING);
+    if (checkpoint_failure)
+    {
+        s_fail_record_at = s_record_writes + 1u;
+    }
+    ivts_config_t boot = s_active;
+    ivts_err_t result = app_config_txn_boot(&boot, !checkpoint_failure);
+    assert(result == (checkpoint_failure ? IVTS_ERR_IO : IVTS_OK));
+    assert(app_config_txn_trial() && app_config_txn_pending());
+    assert(strcmp(boot.device_id, "candidate-device") == 0);
+    assert(app_config_txn_cancel(true) == IVTS_ERR_INVALID_STATE);
+    s_fail_record_at = 0;
+    boot = s_active;
+    assert(app_config_txn_boot(&boot, false) == IVTS_OK);
+    assert(strcmp(boot.device_id, s_base.device_id) == 0);
+    assert(app_config_txn_state() == APP_CONFIG_TXN_REVERTED && !app_config_txn_pending());
+    /* Data created after rollback belongs to the base; a later boot must never resurrect the candidate. */
+    assert(app_config_txn_boot(&boot, true) == IVTS_OK);
+    assert(strcmp(boot.device_id, s_base.device_id) == 0);
+}
+
+static void keep_deferred_identity(void)
+{
+    strcpy(s_candidate.device_id, "candidate-device");
+    (void)stage_and_boot();
+    assert(app_config_txn_cancel(false) == IVTS_OK);
+    ivts_config_t boot = s_active;
+    assert(app_config_txn_boot(&boot, true) == IVTS_OK);
+    assert(app_config_txn_state() == APP_CONFIG_TXN_REVERTING && app_config_txn_trial());
+    assert(app_config_txn_confirm() == IVTS_OK);
+    assert(strcmp(s_active.device_id, "candidate-device") == 0);
+    assert(app_config_txn_state() == APP_CONFIG_TXN_COMMITTED && !app_config_txn_pending());
+}
+
+static void stale_reverting(void)
+{
+    (void)stage_and_boot();
+    assert(app_config_txn_cancel(false) == IVTS_OK);
+    strcpy(s_active.apn, "newer-active-apn");
+    ivts_config_t boot = s_active;
+    assert(app_config_txn_boot(&boot, true) == IVTS_ERR_INVALID_STATE);
+    assert(strcmp(boot.apn, "newer-active-apn") == 0);
+    assert(app_config_txn_pending() && !app_config_txn_trial());
 }
 
 int main(int argc, char **argv)
@@ -347,7 +434,27 @@ int main(int argc, char **argv)
     assert(argc == 2);
     reset_fixture();
     const char *name = argv[1];
-    if (strcmp(name, "confirm") == 0)
+    if (strcmp(name, "stale_reverting") == 0)
+    {
+        stale_reverting();
+    }
+    else if (strcmp(name, "keep_deferred_identity") == 0)
+    {
+        keep_deferred_identity();
+    }
+    else if (strcmp(name, "staged_identity_data") == 0)
+    {
+        staged_identity_data();
+    }
+    else if (strcmp(name, "rollback_identity_data") == 0 || strcmp(name, "rollback_checkpoint_failure") == 0)
+    {
+        rollback_identity_data(strcmp(name, "rollback_checkpoint_failure") == 0);
+    }
+    else if (strcmp(name, "identity_budget") == 0 || strcmp(name, "same_id_budget") == 0)
+    {
+        identity_attempt_budget(strcmp(name, "identity_budget") == 0);
+    }
+    else if (strcmp(name, "confirm") == 0)
     {
         successful_confirmation();
     }
@@ -379,7 +486,7 @@ int main(int argc, char **argv)
         assert(app_config_txn_stage(&s_base, &s_candidate, "trial-1") == IVTS_OK);
         s_blob[strcmp(name, "unknown_state") == 0 ? 0u : 1u] = UINT8_MAX;
         ivts_config_t boot = s_active;
-        assert(app_config_txn_boot(&boot) != IVTS_OK && app_config_txn_pending());
+        assert(app_config_txn_boot(&boot, false) != IVTS_OK && app_config_txn_pending());
         assert(strcmp(boot.mqtt_host, s_base.mqtt_host) == 0 && s_config_writes == 0u);
     }
     else if (strcmp(name, "stale_base") == 0 || strcmp(name, "stale_committing") == 0)

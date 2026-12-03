@@ -169,8 +169,8 @@ static bool valid_id(const char *id)
 /** @brief Validate the frozen ledger before any phase or candidate affects runtime. */
 static ivts_err_t validate_record(const config_txn_record_t *record)
 {
-    if (record->state < APP_CONFIG_TXN_STAGED || record->state > APP_CONFIG_TXN_REVERTED || record->reserved[0] != 0u ||
-        record->reserved[1] != 0u)
+    if (record->state < APP_CONFIG_TXN_STAGED || record->state > APP_CONFIG_TXN_REVERTING ||
+        record->reserved[0] != 0u || record->reserved[1] != 0u)
     {
         return IVTS_ERR_VERSION;
     }
@@ -222,7 +222,11 @@ static ivts_err_t save_record(const config_txn_record_t *next)
     }
     else
     {
-        (void)reload_record();
+        if (reload_record() == IVTS_OK && memcmp(&s_record, next, sizeof *next) == 0)
+        {
+            /* An authoritative reread confirms this exact checkpoint despite the failed response. */
+            return IVTS_OK;
+        }
     }
     return result;
 }
@@ -230,12 +234,18 @@ static ivts_err_t save_record(const config_txn_record_t *next)
 bool app_config_txn_pending(void)
 {
     return s_ledger_error != IVTS_OK || s_record.state == APP_CONFIG_TXN_STAGED ||
-           s_record.state == APP_CONFIG_TXN_TRIAL || s_record.state == APP_CONFIG_TXN_COMMITTING;
+           s_record.state == APP_CONFIG_TXN_TRIAL || s_record.state == APP_CONFIG_TXN_COMMITTING ||
+           s_record.state == APP_CONFIG_TXN_REVERTING;
 }
 
 bool app_config_txn_trial(void) { return s_trial_selected; }
 app_config_txn_state_t app_config_txn_state(void) { return (app_config_txn_state_t)s_record.state; }
 const char *app_config_txn_id(void) { return s_record.id; }
+
+bool app_config_txn_identity_changed(void)
+{
+    return strncmp(s_record.base.device_id, s_record.candidate.device_id, sizeof s_record.base.device_id) != 0;
+}
 
 ivts_err_t app_config_txn_stage(const ivts_config_t *base, const ivts_config_t *candidate, const char *id)
 {
@@ -276,9 +286,11 @@ ivts_err_t app_config_txn_confirm(void)
     }
     if (s_record.state == APP_CONFIG_TXN_COMMITTED)
     {
+        s_trial_selected = false;
         return IVTS_OK;
     }
-    if ((s_record.state != APP_CONFIG_TXN_TRIAL || !s_trial_selected) && s_record.state != APP_CONFIG_TXN_COMMITTING)
+    if (((s_record.state != APP_CONFIG_TXN_TRIAL && s_record.state != APP_CONFIG_TXN_REVERTING) || !s_trial_selected) &&
+        s_record.state != APP_CONFIG_TXN_COMMITTING)
     {
         return IVTS_ERR_INVALID_STATE;
     }
@@ -307,7 +319,7 @@ ivts_err_t app_config_txn_confirm(void)
     return result;
 }
 
-ivts_err_t app_config_txn_cancel(void)
+ivts_err_t app_config_txn_cancel(bool identity_in_use)
 {
     if (s_ledger_error != IVTS_OK)
     {
@@ -315,15 +327,26 @@ ivts_err_t app_config_txn_cancel(void)
     }
     if (s_record.state == APP_CONFIG_TXN_REVERTED)
     {
+        s_trial_selected = false;
         return IVTS_OK;
     }
-    if (s_record.state != APP_CONFIG_TXN_STAGED && s_record.state != APP_CONFIG_TXN_TRIAL)
+    if (s_record.state != APP_CONFIG_TXN_STAGED && s_record.state != APP_CONFIG_TXN_TRIAL &&
+        s_record.state != APP_CONFIG_TXN_REVERTING)
     {
         return IVTS_ERR_INVALID_STATE;
     }
+    if (s_trial_selected && identity_in_use && app_config_txn_identity_changed())
+    {
+        return IVTS_ERR_INVALID_STATE;
+    }
+    if (s_record.state == APP_CONFIG_TXN_REVERTING)
+    {
+        s_trial_selected = false;
+        return IVTS_OK;
+    }
     s_next = s_record;
     config_txn_record_t *next = &s_next;
-    next->state = APP_CONFIG_TXN_REVERTED;
+    next->state = APP_CONFIG_TXN_REVERTING;
     ivts_err_t result = save_record(next);
     if (result == IVTS_OK)
     {
@@ -332,7 +355,33 @@ ivts_err_t app_config_txn_cancel(void)
     return result;
 }
 
-ivts_err_t app_config_txn_boot(ivts_config_t *config)
+/** Complete rollback before selecting the base, or preserve the candidate that still owns pending data. */
+static ivts_err_t finish_revert(ivts_config_t *config, bool identity_in_use)
+{
+    bool candidate_owned = s_record.attempts != 0u && app_config_txn_identity_changed();
+    if (candidate_owned && identity_in_use)
+    {
+        *config = s_record.candidate;
+        s_trial_selected = true;
+        return IVTS_OK;
+    }
+    s_next = s_record;
+    s_next.state = APP_CONFIG_TXN_REVERTED;
+    ivts_err_t result = save_record(&s_next);
+    if (result == IVTS_OK)
+    {
+        *config = s_record.base;
+    }
+    if (result != IVTS_OK && candidate_owned)
+    {
+        /* Until the rollback checkpoint is durable, any new records must keep the trial identity. */
+        *config = s_next.candidate;
+        s_trial_selected = true;
+    }
+    return result;
+}
+
+ivts_err_t app_config_txn_boot(ivts_config_t *config, bool identity_in_use)
 {
     if (config == NULL)
     {
@@ -350,6 +399,15 @@ ivts_err_t app_config_txn_boot(ivts_config_t *config)
     {
         return IVTS_OK;
     }
+    if (s_record.state == APP_CONFIG_TXN_REVERTING)
+    {
+        if (!same_config(config, &s_record.base))
+        {
+            s_ledger_error = IVTS_ERR_INVALID_STATE;
+            return s_ledger_error;
+        }
+        return finish_revert(config, identity_in_use);
+    }
     if (s_record.state == APP_CONFIG_TXN_COMMITTING)
     {
         if (!same_config(config, &s_record.base) && !same_config(config, &s_record.candidate))
@@ -358,6 +416,8 @@ ivts_err_t app_config_txn_boot(ivts_config_t *config)
             return s_ledger_error;
         }
         bool already_promoted = same_config(config, &s_record.candidate);
+        /* The durable decision already assigned ownership to the candidate, even if cfg retry fails. */
+        *config = s_record.candidate;
         if (!already_promoted)
         {
             result = storage_config_save(&s_record.candidate);
@@ -366,7 +426,6 @@ ivts_err_t app_config_txn_boot(ivts_config_t *config)
                 return result;
             }
         }
-        *config = s_record.candidate;
         s_next = s_record;
         config_txn_record_t *next = &s_next;
         next->state = APP_CONFIG_TXN_COMMITTED;
@@ -375,12 +434,33 @@ ivts_err_t app_config_txn_boot(ivts_config_t *config)
     if (!same_config(config, &s_record.base))
     {
         /* A newer active config takes precedence over a stale trial, including after firmware downgrade. */
-        result = app_config_txn_cancel();
+        s_next = s_record;
+        s_next.state = APP_CONFIG_TXN_REVERTED;
+        result = save_record(&s_next);
+        return result == IVTS_OK ? IVTS_ERR_INVALID_STATE : result;
+    }
+    if (s_record.state == APP_CONFIG_TXN_STAGED && s_record.base.device_id[0] != '\0' && identity_in_use &&
+        app_config_txn_identity_changed())
+    {
+        /* Data may arrive after staging but before restart. It still belongs to the base identity. */
+        result = app_config_txn_cancel(false);
+        if (result == IVTS_OK)
+        {
+            result = finish_revert(config, identity_in_use);
+        }
         return result == IVTS_OK ? IVTS_ERR_INVALID_STATE : result;
     }
     if (s_record.attempts >= TXN_MAX_ATTEMPTS)
     {
-        return app_config_txn_cancel();
+        if (identity_in_use && app_config_txn_identity_changed())
+        {
+            /* Keep the identity of records captured during the trial; never replay them as the base ID. */
+            *config = s_record.candidate;
+            s_trial_selected = true;
+            return IVTS_OK;
+        }
+        result = app_config_txn_cancel(false);
+        return result == IVTS_OK ? finish_revert(config, identity_in_use) : result;
     }
     s_next = s_record;
     config_txn_record_t *next = &s_next;

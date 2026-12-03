@@ -40,7 +40,11 @@ static bool s_command_pending;
 static bool s_unflushed;
 static bool s_publisher_busy;
 static bool s_fail_config;
+static bool s_fail_record;
+static bool s_sd_ok = true;
+static unsigned s_record_attempts;
 static bool s_ambiguous_record;
+static int s_ambiguous_phase = -1;
 static uint32_t s_queue_count;
 static unsigned s_starts;
 static unsigned s_stops;
@@ -77,7 +81,7 @@ const ivts_session_id_t *app_session_active_id(void) { return &s_session; }
 bool app_alarm_has_unsent(void) { return false; }
 uint32_t storage_queue_count(void) { return s_queue_count; }
 bool storage_queue_has_unflushed_push(void) { return s_unflushed; }
-bool storage_sd_ok(void) { return true; }
+bool storage_sd_ok(void) { return s_sd_ok; }
 ivts_err_t obd_stop(void)
 {
     s_obd_stops++;
@@ -142,12 +146,18 @@ ivts_err_t storage_record_load(const char *key, uint16_t version, void *buffer, 
 ivts_err_t storage_record_save(const char *key, uint16_t version, const void *buffer, size_t length)
 {
     assert(strcmp(key, "cfg_trial") == 0 && length <= sizeof s_ledger);
+    s_record_attempts++;
+    if (s_fail_record)
+    {
+        return IVTS_ERR_IO;
+    }
     memcpy(s_ledger, buffer, length);
     s_ledger_length = length;
     s_ledger_version = version;
-    if (s_ambiguous_record)
+    if (s_ambiguous_record || (int)*(const unsigned char *)buffer == s_ambiguous_phase)
     {
         s_ambiguous_record = false;
+        s_ambiguous_phase = -1;
         return IVTS_ERR_IO;
     }
     return IVTS_OK;
@@ -232,7 +242,7 @@ static void setup(void)
     s_config.mqtt_port = 8883u;
     s_active = s_config;
     assert(ivts_config_validate(&s_config, NULL, 0) == 0u);
-    assert(app_config_txn_boot(&s_config) == IVTS_ERR_NOT_FOUND);
+    assert(app_config_txn_boot(&s_config, false) == IVTS_ERR_NOT_FOUND);
     s_telemetry.ignition = IVTS_IGN_OFF;
     s_telemetry.motion = IVTS_MOTION_STATIONARY;
     s_telemetry.vehicle_mv = 12000u;
@@ -299,7 +309,7 @@ static void trial_boot(void)
     strcpy(candidate.mqtt_host, "candidate.example");
     assert(app_config_txn_stage(&s_config, &candidate, "local-trial") == IVTS_OK);
     s_config = s_active;
-    assert(app_config_txn_boot(&s_config) == IVTS_OK && app_config_txn_trial());
+    assert(app_config_txn_boot(&s_config, false) == IVTS_OK && app_config_txn_trial());
     assert(strcmp(s_active.mqtt_host, "broker.example") == 0);
 }
 
@@ -417,7 +427,7 @@ static void cancel_restart_race(void)
     request(CONFIG_PORTAL_CLOSE, NULL, NULL);
     assert(s_status == 409 && s_running);
     request(CONFIG_PORTAL_CANCEL, NULL, "local-trial");
-    assert(s_status == 200 && app_config_txn_state() == APP_CONFIG_TXN_REVERTED);
+    assert(s_status == 200 && app_config_txn_state() == APP_CONFIG_TXN_REVERTING);
     assert(strcmp(s_active.mqtt_host, "broker.example") == 0);
     revision(current_revision);
     patch(CONFIG_PORTAL_STAGE, current_revision, "{\"heartbeat_interval_s\":300}");
@@ -444,7 +454,7 @@ static void trial_timeout(unsigned failure)
     assert(s_running == ready);
     s_now += 300001u;
     tick(IVTS_IGN_OFF);
-    assert(app_config_txn_state() == APP_CONFIG_TXN_REVERTED && !app_config_txn_trial());
+    assert(app_config_txn_state() == APP_CONFIG_TXN_REVERTING && !app_config_txn_trial());
     assert(s_config_writes == 0u && s_restarts == 0u);
     s_now += 3000u;
     tick(IVTS_IGN_OFF);
@@ -481,8 +491,8 @@ static void committing_recovery(void)
     assert(app_config_txn_confirm() == IVTS_ERR_IO);
     assert(app_config_txn_state() == APP_CONFIG_TXN_COMMITTING);
     s_config = s_active;
-    assert(app_config_txn_boot(&s_config) == IVTS_ERR_IO && !app_config_txn_trial());
-    assert(strcmp(s_config.mqtt_host, "broker.example") == 0);
+    assert(app_config_txn_boot(&s_config, false) == IVTS_ERR_IO && !app_config_txn_trial());
+    assert(strcmp(s_config.mqtt_host, "candidate.example") == 0);
     app_portal_init(false);
     unsigned attempts = s_config_attempts;
     tick(IVTS_IGN_OFF);
@@ -495,7 +505,7 @@ static void committing_recovery(void)
     tick(IVTS_IGN_OFF);
     assert(s_config_attempts == attempts + 2u && app_config_txn_state() == APP_CONFIG_TXN_COMMITTED);
     assert(strcmp(s_active.mqtt_host, "candidate.example") == 0);
-    /* This boot still composed the modem from base; promotion must schedule re-composition by reboot. */
+    /* Completing a retried commit decision schedules a controlled restart. */
     assert(app_portal_busy() && s_restarts == 0u);
     s_now += 3000u;
     tick(IVTS_IGN_OFF);
@@ -554,12 +564,121 @@ static void identified_backlog(void)
     assert(s_config_writes == 0u && s_queue_count == 3u);
 }
 
+static void ambiguous_terminal(bool cancel)
+{
+    trial_boot();
+    open_portal();
+    char id[33];
+    strcpy(id, app_config_txn_id());
+    s_ambiguous_phase = cancel ? APP_CONFIG_TXN_REVERTING : APP_CONFIG_TXN_COMMITTED;
+    request(cancel ? CONFIG_PORTAL_CANCEL : CONFIG_PORTAL_CONFIRM, "{}", id);
+    assert(s_status == 200);
+    assert(!app_config_txn_trial() && app_config_txn_pending() == cancel);
+    if (cancel)
+    {
+        char current_revision[33];
+        revision(current_revision);
+        patch(CONFIG_PORTAL_STAGE, current_revision, "{\"heartbeat_interval_s\":180}");
+        assert(s_status == 409);
+    }
+}
+
+static void identity_trial_backlog(void)
+{
+    ivts_config_t candidate = s_config;
+    strcpy(candidate.device_id, "candidate-device");
+    assert(app_config_txn_stage(&s_config, &candidate, "identity-trial") == IVTS_OK);
+    s_config = s_active;
+    assert(app_config_txn_boot(&s_config, false) == IVTS_OK);
+    s_queue_count = 2u; /* New records were captured under the trial identity. */
+    open_portal();
+    request(CONFIG_PORTAL_CANCEL, "{}", "identity-trial");
+    assert(s_status == 409 && app_config_txn_trial());
+    assert(strcmp(s_config.device_id, "candidate-device") == 0);
+    assert(strcmp(s_active.device_id, "fixture-1") == 0);
+    s_queue_count = 0u;
+    request(CONFIG_PORTAL_CANCEL, "{}", "identity-trial");
+    assert(s_status == 200 && !app_config_txn_trial());
+}
+
+static void cancel_retry_backoff(void)
+{
+    trial_boot();
+    open_portal();
+    s_fail_record = true;
+    s_now += 300001u;
+    tick(IVTS_IGN_OFF);
+    unsigned attempts = s_record_attempts;
+    tick(IVTS_IGN_OFF);
+    assert(s_record_attempts == attempts && app_config_txn_trial());
+    s_now += 5000u;
+    tick(IVTS_IGN_OFF);
+    assert(s_record_attempts == attempts + 1u);
+    s_fail_record = false;
+    s_now += 5000u;
+    tick(IVTS_IGN_OFF);
+    assert(!app_config_txn_trial() && app_config_txn_state() == APP_CONFIG_TXN_REVERTING);
+}
+
+static void unavailable_identity_storage(void)
+{
+    s_sd_ok = false;
+    open_portal();
+    char current_revision[33];
+    revision(current_revision);
+    assert(strstr(s_response, "\"identity_locked\":true") != NULL);
+    patch(CONFIG_PORTAL_STAGE, current_revision, "{\"device_id\":\"replacement-device\"}");
+    assert(s_status == 422 && strstr(s_response, "identity_locked") != NULL);
+}
+
+static void identity_timeout(void)
+{
+    ivts_config_t candidate = s_config;
+    strcpy(candidate.device_id, "candidate-device");
+    assert(app_config_txn_stage(&s_config, &candidate, "identity-timeout") == IVTS_OK);
+    s_config = s_active;
+    assert(app_config_txn_boot(&s_config, false) == IVTS_OK);
+    open_portal();
+    s_queue_count = 2u;
+    s_now += 300001u;
+    tick(IVTS_IGN_OFF);
+    assert(app_config_txn_trial() && s_restarts == 0u);
+    app_portal_request();
+    tick(IVTS_IGN_OFF);
+    request(CONFIG_PORTAL_TRANSACTION, NULL, "identity-timeout");
+    assert(strstr(s_response, "\"rollback_blocked\":true") != NULL);
+    s_queue_count = 0u;
+    s_now += 5000u;
+    tick(IVTS_IGN_OFF);
+    assert(app_config_txn_state() == APP_CONFIG_TXN_REVERTING);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
     setup();
     const char *name = argv[1];
-    if (strcmp(name, "lifecycle") == 0)
+    if (strcmp(name, "cancel_backoff") == 0)
+    {
+        cancel_retry_backoff();
+    }
+    else if (strcmp(name, "identity_storage_unknown") == 0)
+    {
+        unavailable_identity_storage();
+    }
+    else if (strcmp(name, "identity_timeout") == 0)
+    {
+        identity_timeout();
+    }
+    else if (strcmp(name, "ambiguous_confirm") == 0 || strcmp(name, "ambiguous_cancel") == 0)
+    {
+        ambiguous_terminal(strcmp(name, "ambiguous_cancel") == 0);
+    }
+    else if (strcmp(name, "identity_trial_backlog") == 0)
+    {
+        identity_trial_backlog();
+    }
+    else if (strcmp(name, "lifecycle") == 0)
     {
         lifecycle();
     }

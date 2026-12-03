@@ -27,7 +27,8 @@ def transaction_executable():
 @pytest.mark.parametrize("case", [
     "confirm", "attempt_budget", "checkpoint_1", "checkpoint_2", "checkpoint_3", "checkpoint_4",
     "promotion_failure", "cancel", "crc", "version", "read_io", "unknown_state", "bad_attempts",
-    "stale_base", "stale_committing", "first_setup", "idempotent", "inputs", "canonical", "ambiguous_write",
+    "stale_base", "stale_committing", "first_setup", "idempotent", "inputs", "canonical", "ambiguous_write", "identity_budget", "same_id_budget", "staged_identity_data",
+    "rollback_identity_data", "rollback_checkpoint_failure", "keep_deferred_identity", "stale_reverting",
 ])
 def test_config_transaction_recovery(transaction_executable, case):
     subprocess.run([transaction_executable, case], check=True, timeout=5)

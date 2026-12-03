@@ -40,16 +40,30 @@ static uint64_t s_request_deadline;
 static uint64_t s_trial_deadline;
 static uint64_t s_restart_at;
 static uint64_t s_commit_retry_at;
+static uint64_t s_cancel_retry_at;
 static char s_revision[33];
 static char s_last_policy_id[33];
 static char s_reply[3073];
 static config_portal_request_t s_request;
 
-static bool identity_locked(void)
+bool app_portal_identity_in_use(void)
 {
-    return app_device_config()->device_id[0] != '\0' &&
-           (storage_queue_count() != 0u || app_session_has_unsent_boundary() ||
-            app_session_active_id()->local_key != 0u || app_alarm_has_unsent());
+    bool storage_unknown = false;
+#if CONFIG_IVTS_SD_ENABLE
+    storage_unknown = !storage_sd_ok();
+#endif
+    return storage_unknown || storage_queue_count() != 0u || storage_queue_has_unflushed_push() ||
+           app_publisher_is_busy() || app_session_has_unsent_boundary() || app_session_active_id()->local_key != 0u ||
+           app_alarm_has_unsent();
+}
+
+static bool identity_locked(void) { return app_device_config()->device_id[0] != '\0' && app_portal_identity_in_use(); }
+
+bool app_portal_owns_radio(void) { return config_portal_is_running(); }
+
+static bool rollback_blocked(void)
+{
+    return app_config_txn_trial() && app_config_txn_identity_changed() && app_portal_identity_in_use();
 }
 
 static void random_id(char text[33])
@@ -78,7 +92,7 @@ bool app_portal_busy(void)
 {
     return s_requested || config_portal_is_running() || app_config_txn_trial() ||
            app_config_txn_state() == APP_CONFIG_TXN_STAGED || app_config_txn_state() == APP_CONFIG_TXN_COMMITTING ||
-           s_reboot;
+           app_config_txn_state() == APP_CONFIG_TXN_REVERTING || s_reboot;
 }
 
 void app_portal_init(bool cold_boot)
@@ -121,7 +135,7 @@ void app_portal_init(bool cold_boot)
 
 static const char *state_name(void)
 {
-    static const char *const states[] = {"none", "staged", "trial", "committing", "committed", "reverted"};
+    static const char *const states[] = {"none", "staged", "trial", "committing", "committed", "reverted", "reverting"};
     unsigned state = (unsigned)app_config_txn_state();
     return state < sizeof states / sizeof states[0] ? states[state] : "fault";
 }
@@ -132,6 +146,13 @@ static void transaction_json(ivts_jw_t *w, uint64_t now)
     ivts_jw_str(w, "state", state_name());
     ivts_jw_bool(w, "broker_connected", app_link_is_broker_up());
     ivts_jw_bool(w, "confirmed_locally", app_config_txn_state() == APP_CONFIG_TXN_COMMITTED);
+    ivts_jw_bool(w, "can_confirm", app_config_txn_trial());
+    bool blocked = rollback_blocked();
+    ivts_jw_bool(w, "rollback_blocked", blocked);
+    if (blocked)
+    {
+        ivts_jw_str(w, "error", "identity_data_pending");
+    }
     ivts_jw_uint(w, "remaining_ms", app_config_txn_trial() && now < s_trial_deadline ? s_trial_deadline - now : 0u);
 }
 
@@ -289,11 +310,12 @@ static void handle_request(uint64_t now)
         else
         {
             bool cancel = s_request.operation == CONFIG_PORTAL_CANCEL;
-            ivts_err_t result = cancel ? app_config_txn_cancel() : app_config_txn_confirm();
+            bool blocked = cancel && rollback_blocked();
+            ivts_err_t result = cancel ? app_config_txn_cancel(app_portal_identity_in_use()) : app_config_txn_confirm();
             if (result != IVTS_OK)
             {
-                error = "persist_failed";
-                status = 503;
+                error = blocked ? "identity_data_pending" : "persist_failed";
+                status = blocked ? 409 : 503;
             }
             else
             {
@@ -423,13 +445,14 @@ void app_portal_tick(uint64_t now, ivts_ignition_t ignition)
         }
         s_commit_retry_at = now + 5000u;
     }
-    if (app_config_txn_trial() && now >= s_trial_deadline && safe)
+    if (app_config_txn_trial() && now >= s_trial_deadline && safe && now >= s_cancel_retry_at)
     {
-        if (app_config_txn_cancel() == IVTS_OK)
+        if (app_config_txn_cancel(app_portal_identity_in_use()) == IVTS_OK)
         {
             s_reboot = true;
             s_restart_at = now + 2500u;
         }
+        s_cancel_retry_at = now + 5000u;
     }
     if (s_reboot && safe && now >= s_restart_at && !storage_queue_has_unflushed_push() && !app_cmd_pending() &&
         !app_publisher_is_busy())
@@ -448,4 +471,6 @@ void app_portal_tick(uint64_t now_ms, ivts_ignition_t ignition)
 }
 void app_portal_request(void) {}
 bool app_portal_busy(void) { return false; }
+bool app_portal_owns_radio(void) { return false; }
+bool app_portal_identity_in_use(void) { return false; }
 #endif

@@ -14,3 +14,7 @@ void app_portal_tick(uint64_t now_ms, ivts_ignition_t ignition);
 void app_portal_request(void);
 /** True while maintenance/trial/restart owns runtime and configuration. */
 bool app_portal_busy(void);
+/** Actual portal radio ownership, distinct from pending configuration/reboot exclusion. */
+bool app_portal_owns_radio(void);
+/** Pending data or unknown configured storage that prevents changing its device identity. */
+bool app_portal_identity_in_use(void);

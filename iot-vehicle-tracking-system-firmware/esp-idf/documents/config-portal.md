@@ -73,25 +73,42 @@ shows a transaction ID, which can be recovered from device status after a lost
 HTTP response. Reconnect and authenticate after reboot to inspect the trial.
 
 Choose **Keep these settings** to confirm the trial locally or **Cancel** to
-restore the previous configuration. An unconfirmed trial expires after five
-minutes in a safe maintenance window; a transaction admits at most two trial
-boots. Initial provisioning without a previous valid configuration returns to
-setup after cancellation. Unknown ignition/ignition ON defers disruptive reboot.
+request restoration of the previous configuration. Boot checkpoints completion
+of that restoration before using the previous settings. An unconfirmed trial
+expires after five minutes in a safe maintenance window; a transaction admits
+at most two automatic trial attempts.
+
+Device identity is protected across that entire transition. If records, a trip,
+an alarm, an in-flight capture or unavailable configured storage still bind the
+trial Device ID, rollback waits and retains that identity across reboot, including
+beyond the attempt budget. The page explains why restoration is blocked. Either
+confirm the current identity locally, or let its pending data clear before
+restoring. Records that arrive under the old ID after staging instead prevent
+the first switch to a new ID. A cancelled identity that has already been restored
+is never resurrected by later records belonging to the old ID.
+
+Initial provisioning without a previous valid configuration returns to setup
+after completed cancellation. Unknown ignition/ignition ON defers disruptive reboot.
 Both broker success and broker failure remain observations for the operator;
 neither automatically approves the configuration.
 
 The original `cfg` v3 record remains unchanged until confirmation. The separate
-`cfg_trial` v1 record checkpoints staging, attempts and the commit decision. Boot
-reconciles interrupted promotion; a committed decision cannot be cancelled by a
-later request. Storage faults are reported without erasing NVS. A corrupt ledger
-blocks competing configuration writes and needs local service inspection.
+`cfg_trial` v1 record checkpoints staging, attempts, the commit decision and the
+pending restoration phase. Boot reconciles interrupted promotion; a committed
+decision cannot be cancelled by a later request. Failed checkpoint responses are
+reconciled against an authoritative reread before releasing configuration ownership.
+Storage faults are reported without erasing NVS. An unresolved recovery error
+prevents application startup under an uncertain identity and needs local service
+inspection. Runtime retry attempts back off rather than writing flash on every tick.
 
 The app owns configuration, revision checks and NVS operations. HTTP handlers
 communicate through a bounded copied mailbox. MQTT configuration commands and
 OTA/restart operations are excluded while maintenance owns the device. Every
 sleep mode, including simulated sleep, is inhibited during maintenance. Closing,
 expiry or ignition ON revokes the portal and restores normal FSM control;
-partial adapter cleanup remains busy and is retried.
+partial adapter cleanup remains busy and is retried. Once actual portal radio
+ownership ends, the app reconciles OBD demand even if maintenance delayed the
+one-time transition into driving.
 
 ## Validation and acceptance
 

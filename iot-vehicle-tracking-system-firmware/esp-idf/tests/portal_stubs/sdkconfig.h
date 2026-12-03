@@ -3,3 +3,5 @@
  */
 #pragma once
 #define CONFIG_IVTS_PORTAL_ENABLE 1
+
+#define CONFIG_IVTS_SD_ENABLE 1

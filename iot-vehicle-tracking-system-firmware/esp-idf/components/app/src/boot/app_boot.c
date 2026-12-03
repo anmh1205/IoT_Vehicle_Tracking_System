@@ -197,10 +197,15 @@ bool app_boot_init(void)
     load_persisted_state(&config);
     bool provisioned = resolve_provisioning(&config);
 #if CONFIG_IVTS_PORTAL_ENABLE
-    ivts_err_t transaction = app_config_txn_boot(&config);
+    ivts_err_t transaction = app_config_txn_boot(&config, app_portal_identity_in_use());
     if (transaction != IVTS_OK && transaction != IVTS_ERR_NOT_FOUND)
     {
         IVTS_LOGW(APP_TAG, "config trial recovery=%s", ivts_err_name(transaction));
+        if (app_config_txn_pending())
+        {
+            /* Do not capture data under an uncertain identity while recovery still needs a checkpoint. */
+            return false;
+        }
     }
     provisioned = resolve_provisioning(&config);
 #endif

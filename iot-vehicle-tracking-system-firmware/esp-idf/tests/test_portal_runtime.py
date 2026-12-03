@@ -31,6 +31,8 @@ def portal_executable():
     "lifecycle", "redaction", "revision", "stage_reboot", "confirm", "cancel_race",
     "timeout", "no_adapter", "init_failure", "ambiguous_stage", "commit_recovery",
     "close", "idle", "first_backlog", "identified_backlog",
+    "ambiguous_confirm", "ambiguous_cancel", "identity_trial_backlog",
+    "cancel_backoff", "identity_storage_unknown", "identity_timeout",
 ])
 def test_portal_runtime(portal_executable, case):
     subprocess.run([portal_executable, case], check=True, timeout=5)
@@ -41,5 +43,18 @@ def test_maintenance_inhibits_all_sleep_modes(tmp_path):
     build_fixture(
         executable,
         [FIRMWARE / "tests/portal_fsm_fixture.c", CORE / "src/fsm/fsm.c", CORE / "src/fsm/fsm_states.c"],
+    )
+    subprocess.run([executable], check=True, timeout=5)
+
+
+def test_obd_resumes_after_a_delayed_driving_transition(tmp_path):
+    app = FIRMWARE / "components/app"
+    executable = tmp_path / "portal-obd-fixture"
+    includes = [app / "src"]
+    includes += [FIRMWARE / "components" / name / "include" for name in ("obd", "modem", "storage", "ota")]
+    build_fixture(
+        executable,
+        [FIRMWARE / "tests/portal_obd_fixture.c", app / "src/runtime/fsm_actions.c"],
+        [flag for path in includes for flag in ("-I", path)],
     )
     subprocess.run([executable], check=True, timeout=5)
