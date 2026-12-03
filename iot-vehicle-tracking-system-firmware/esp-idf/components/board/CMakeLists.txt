@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS
         # Board setup and sampling task
-        "src/board.c" "src/board_task.c"
+        "src/board.c" "src/board_task.c" "src/setup_button.c"
         # Sensor drivers, shared I2C bus and pure conversion helpers
         "src/drivers/i2c_bus.c"
         "src/drivers/ds3231.c" "src/drivers/drivers_calc.c"

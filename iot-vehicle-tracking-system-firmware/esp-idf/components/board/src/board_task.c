@@ -187,6 +187,7 @@ static void board_task_run(void *arg)
     const uint32_t sample_period_ms = s_cfg.power_sample_ms;
     uint64_t next_sample_at_ms = board_uptime_ms() + sample_period_ms;
     uint64_t next_gpio_check_at_ms = board_uptime_ms() + IMU_SERVICE_MAX_MS;
+    uint64_t next_button_at_ms = board_uptime_ms() + BOARD_BUTTON_POLL_MS;
     board_imu_latch_t latch = {.interval_ms = IMU_SERVICE_MIN_MS};
     uint64_t delivery_retry_at_ms = 0;
     bool is_motion_pending = false;
@@ -195,6 +196,10 @@ static void board_task_run(void *arg)
     {
         uint64_t now_at_ms = board_uptime_ms();
         uint64_t wake_at_ms = next_sample_at_ms;
+        if (s_cfg.setup_button_enabled && next_button_at_ms < wake_at_ms)
+        {
+            wake_at_ms = next_button_at_ms;
+        }
         if (board_imu_ok() && atomic_load(&s_imu_state) != IMU_PAUSED)
         {
             if (!is_motion_pending && next_gpio_check_at_ms < wake_at_ms)
@@ -221,6 +226,12 @@ static void board_task_run(void *arg)
             (void)ulTaskNotifyValueClear(s_task, IMU_NOTIFY_IRQ);
         }
         now_at_ms = board_uptime_ms();
+
+        if (s_cfg.setup_button_enabled && now_at_ms >= next_button_at_ms)
+        {
+            board_setup_button_poll(now_at_ms);
+            next_button_at_ms = now_at_ms + BOARD_BUTTON_POLL_MS;
+        }
 
         bool is_delivery_due = is_motion_pending && now_at_ms >= delivery_retry_at_ms;
         bool is_latch_check_due =

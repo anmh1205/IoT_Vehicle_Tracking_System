@@ -53,6 +53,7 @@ typedef struct
     uint32_t offline_record_count; /**< Count of pending offline records. */
     bool ota_active; /**< App reports OTA or another command-related sleep inhibitor. */
     bool usb_connected; /**< App requests simulated sleep while a USB host is present. */
+    bool maintenance_active; /**< Local maintenance inhibits every sleep mode, including simulated sleep. */
 } ivts_fsm_in_t;
 
 #define IVTS_ACT_PUBLISH_RAW (1u << 0) /**< Publish one RAW message. */

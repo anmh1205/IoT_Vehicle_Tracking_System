@@ -1,0 +1,2 @@
+# Opt-in ESP32-S3 local settings portal. Unique setup credentials are provisioned separately.
+CONFIG_IVTS_PORTAL_ENABLE=y

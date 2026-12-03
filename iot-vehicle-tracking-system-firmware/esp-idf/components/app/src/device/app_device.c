@@ -8,6 +8,12 @@
  */
 #include "device/device.h"
 #include <stddef.h>
+static bool s_maintenance_active;
+static bool s_local_service_active;
+bool app_device_maintenance_active(void) { return s_maintenance_active; }
+void app_device_set_maintenance_active(bool active) { s_maintenance_active = active; }
+bool app_device_local_service_active(void) { return s_local_service_active; }
+void app_device_set_local_service_active(bool active) { s_local_service_active = active; }
 
 /* Startup initializes this state before the app task becomes its sole reader and writer. */
 static ivts_config_t s_config; /**< Device policy copied at startup and updated by the app task. */

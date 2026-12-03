@@ -17,6 +17,14 @@
 
 /* UART log tag for board, RTC, IMU, ADC and I2C lines (see platform/log.h). */
 #define BOARD_TAG "board" /**< UART log tag for board hardware and the sampling task. */
+#define BOARD_BUTTON_POLL_MS 20u /**< Board-worker cadence while setup input is enabled. */
+
+/** Setup input initialization and board-task-only debounce; no callbacks run on the app. */
+esp_err_t board_setup_button_init(bool enabled);
+void board_setup_button_poll(uint64_t now_ms);
+/** Arm independent active-low EXT0 wake for both sleep modes; restore the digital input afterward. */
+esp_err_t board_setup_button_arm_wake(void);
+void board_setup_button_restore(void);
 
 /**
  * @brief Translate a board SDK result to an IVTS result.

@@ -68,6 +68,11 @@ ivts_err_t board_init(const board_cfg_t *cfg)
         return IVTS_ERR_INVALID_ARG;
     }
     board_power_capture_wake(); /* Capture the boot wake cause before configuring peripherals. */
+    esp_err_t button_error = board_setup_button_init(cfg->setup_button_enabled);
+    if (button_error != ESP_OK)
+    {
+        return board_err(button_error);
+    }
     /*
      * GPIO33/35/37 have no pulls at reset (ESP32-S3 datasheet, Table 2-1). Explicitly keep outputs
      * and interrupts disabled on these unused R8-conflicting nets. CTS and INT2 are peripheral outputs;

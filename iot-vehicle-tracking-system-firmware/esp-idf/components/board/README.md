@@ -4,6 +4,7 @@
 | --- | --- |
 | `include/board` | Public setup, RTC, power and sensor APIs, plus the dedicated PCB pin map |
 | `src/board.c`, `src/board_task.c` | Driver wiring, ADC sampling and latched IMU events |
+| `src/setup_button.c` | GPIO0 debounce, a retained setup request and independent EXT0 wake |
 | `src/drivers/` | I2C device registry, timed transaction lock, DS3231M, LIS3DSH, calibrated ADC and host-testable conversions |
 | `src/power/` | Sleep entry, wake-source configuration and wake reason |
 
@@ -31,7 +32,11 @@ routes all five to external circuitry:
 
 MCU-RTS is GPIO21; hardware flow control is unused and this mitigation leaves it
 untouched. GPIO36 is bare-chip package pin 41, not a module pin. Deep-sleep motion
-wake remains unavailable on GPIO36; deep sleep uses the timer.
+wake remains unavailable on GPIO36; deep sleep uses the timer and, when the
+configuration portal is enabled, active-low BOOT/GPIO0 wake. Setup wake does not
+represent motion. Hold BOOT for 3 seconds after startup; a short wake press does
+not open setup. Continue holding after sleep wake. Holding it across reset selects the
+ROM download mode.
 
 ### Evidence and limits
 

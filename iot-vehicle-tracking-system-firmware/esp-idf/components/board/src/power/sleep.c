@@ -49,6 +49,10 @@ static bool board_sleep_has_pending_imu(bool is_imu_armed) { return is_imu_armed
 /** @brief Arm supported IMU wake and deep-sleep until reset, or return for pending motion. */
 static board_wake_t board_sleep_enter_deep(uint32_t seconds, bool arm_imu)
 {
+    if (board_setup_button_arm_wake() != ESP_OK)
+    {
+        return BOARD_WAKE_OTHER;
+    }
     bool imu_wake_enabled = arm_imu && board_motion_deep_wake_capable();
     if (imu_wake_enabled)
     {
@@ -64,6 +68,10 @@ static board_wake_t board_sleep_enter_deep(uint32_t seconds, bool arm_imu)
     {
         return BOARD_WAKE_IMU;
     }
+    if (board_setup_button_pending())
+    {
+        return BOARD_WAKE_SETUP;
+    }
     esp_deep_sleep_start();
     return BOARD_WAKE_OTHER;
 }
@@ -72,8 +80,13 @@ static board_wake_t board_sleep_enter_deep(uint32_t seconds, bool arm_imu)
 static board_wake_t board_sleep_enter_light(bool arm_imu)
 {
     esp_err_t error = arm_imu ? board_power_arm_imu_level_wake() : ESP_OK;
+    if (error == ESP_OK)
+    {
+        error = board_setup_button_arm_wake();
+    }
     bool pending = board_sleep_has_pending_imu(arm_imu);
-    if (error == ESP_OK && !pending)
+    bool setup_pending = board_setup_button_pending();
+    if (error == ESP_OK && !pending && !setup_pending)
     {
         error = esp_light_sleep_start();
     }
@@ -84,6 +97,10 @@ static board_wake_t board_sleep_enter_light(bool arm_imu)
     if (pending)
     {
         return BOARD_WAKE_IMU;
+    }
+    if (setup_pending)
+    {
+        return BOARD_WAKE_SETUP;
     }
     if (error != ESP_OK)
     {
@@ -103,6 +120,10 @@ board_wake_t board_sleep(const board_sleep_req_t *req)
     {
         return BOARD_WAKE_OTHER;
     }
+    if (board_setup_button_pending())
+    {
+        return BOARD_WAKE_SETUP;
+    }
     uint32_t motion_seq;
     if (!board_task_pause_imu(&motion_seq))
     {
@@ -116,6 +137,7 @@ board_wake_t board_sleep(const board_sleep_req_t *req)
         arm_timer_wake(req->seconds);
         wake = req->deep ? board_sleep_enter_deep(req->seconds, arm_imu) : board_sleep_enter_light(arm_imu);
     }
+    board_setup_button_restore();
     board_task_resume_imu();
     return wake;
 }

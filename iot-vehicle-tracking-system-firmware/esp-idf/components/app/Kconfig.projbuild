@@ -1,5 +1,16 @@
 menu "IVTS"
 
+    config IVTS_PORTAL_ENABLE
+        bool "Enable local maintenance configuration portal"
+        default n
+        help
+            Enable a short-lived authenticated SoftAP portal. Manufacturing must
+            provision the separate portal_setup NVS record with unique credentials.
+            Missing credentials keep the portal disabled. Hold BOOT/GPIO0 for 3 s
+            after startup to open setup Wi-Fi from any operating mode. From light/
+            deep sleep, keep holding after wake until the full hold is observed.
+            A local USB console accepts portal start too.
+
     menu "Triển khai (deployment)"
         config IVTS_DEFAULT_DEVICE_ID
             string "Device ID mặc định (tối đa 23 ký tự vì dùng làm MQTT client id)"

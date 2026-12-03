@@ -21,6 +21,11 @@ Các component có hướng dẫn riêng cho [app](components/app/README.md), [b
 
 Xem [thiết kế và phần cứng](IVTS.md) để biết các hợp đồng lưu trữ, giao tiếp và nguồn điện.
 
+The optional [ESP32 local configuration portal](documents/config-portal.md)
+serves device identity and operating settings directly from the tracker and
+saves them in NVS. It requires unique setup credentials and is disabled by
+default until the documented hardware acceptance checks have passed.
+
 ## Known hardware issue
 
 The current bare ESP32-S3R8 PCB routes CTS/PWRKEY/RESET/INT1/INT2 to GPIO33–37,

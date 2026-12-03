@@ -12,6 +12,7 @@
 #include "obd/obd.h"
 #include "power/power.h"
 #include "publish/publish.h"
+#include "config/config_portal.h"
 
 void app_fsm_actions_execute(const ivts_fsm_out_t *o, ivts_fsm_t *fsm, ivts_axes_t *axes,
                              const ivts_axes_cfg_t *axes_cfg)
@@ -23,7 +24,8 @@ void app_fsm_actions_execute(const ivts_fsm_out_t *o, ivts_fsm_t *fsm, ivts_axes
     }
     app_gnss_arbiter_set_period(fsm->state == IVTS_ST_DRIVING && axes->ign == IVTS_IGN_ON);
     app_gnss_arbiter_apply(o->actions, fsm->state != IVTS_ST_SLEEP && app_cmd_needs_gnss());
-    if (o->actions & IVTS_ACT_OBD_START)
+    bool driving_needs_obd = fsm->state == IVTS_ST_DRIVING && axes->ign == IVTS_IGN_ON && obd_is_stopped();
+    if (((o->actions & IVTS_ACT_OBD_START) || driving_needs_obd) && !app_portal_reserves_radio())
     {
         (void)obd_start();
     }

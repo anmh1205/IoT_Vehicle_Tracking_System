@@ -9,6 +9,7 @@ idf_component_register(
         "src/event/event.c"
         # Configuration, record and status models
         "src/model/config.c"
+        "src/model/config_patch.c"
         "src/model/record.c"
         "src/model/status.c"
         # JSON and MQTT payloads

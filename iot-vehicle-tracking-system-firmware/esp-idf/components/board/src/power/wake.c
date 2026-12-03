@@ -48,7 +48,11 @@ static board_wake_t s_boot_wake =
  */
 static board_wake_t map_causes(uint32_t causes)
 {
-    if (causes & (BIT(ESP_SLEEP_WAKEUP_GPIO) | BIT(ESP_SLEEP_WAKEUP_EXT0) | BIT(ESP_SLEEP_WAKEUP_EXT1)))
+    if (causes & BIT(ESP_SLEEP_WAKEUP_EXT0))
+    {
+        return BOARD_WAKE_SETUP;
+    }
+    if (causes & (BIT(ESP_SLEEP_WAKEUP_GPIO) | BIT(ESP_SLEEP_WAKEUP_EXT1)))
     {
         return BOARD_WAKE_IMU;
     }
@@ -75,6 +79,8 @@ const char *board_wake_name(board_wake_t wake)
         return "timer";
     case BOARD_WAKE_IMU:
         return "imu";
+    case BOARD_WAKE_SETUP:
+        return "setup";
     default:
         return "other";
     }

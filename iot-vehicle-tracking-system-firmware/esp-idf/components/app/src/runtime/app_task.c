@@ -17,7 +17,7 @@
 #include "platform/log.h"
 #include "sdkconfig.h"
 #include "session/motion_alarm.h"
-#include "board/board_power.h"
+#include "board/board.h"
 #include "command/command.h"
 #include "device/device.h"
 #include "fw/fw_update.h"
@@ -28,6 +28,13 @@
 #include "session/telemetry.h"
 #include "ivts_core/model/status.h"
 #include "modem/modem.h"
+#include "config/config_portal.h"
+#if CONFIG_IVTS_PORTAL_ENABLE
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#endif
 
 #define APP_QUEUE_LEN 32 /**< Capacity in by-value events. */
 
@@ -260,6 +267,7 @@ static ivts_fsm_in_t collect_fsm_input(uint64_t now)
         .control_pending = app_outbox_has_unsent_control() || app_cmd_pending(),
         .offline_record_count = storage_queue_count(),
         .ota_active = app_fw_update_in_progress() || app_cmd_blocks_sleep(),
+        .maintenance_active = app_portal_busy(),
 #if CONFIG_IVTS_FAKE_SLEEP_ON_USB
         .usb_connected = board_usb_is_connected(),
 #endif
@@ -315,6 +323,13 @@ static void app_task_run(void *arg)
     ivts_axes_init(&s_axes);
     ivts_fsm_init(&s_fsm, app_now(), wake);
     uint64_t next_tick_at_ms = app_now() + APP_TICK_MS;
+#if CONFIG_IVTS_PORTAL_ENABLE
+    int console_flags = fcntl(STDIN_FILENO, F_GETFL, 0);
+    bool console_ready = console_flags >= 0 && fcntl(STDIN_FILENO, F_SETFL, console_flags | O_NONBLOCK) == 0;
+    char console_line[32] = {0};
+    size_t console_len = 0;
+    bool console_overflow = false;
+#endif
 
     /* Continue waiting for and draining events while the FSM is in simulated sleep. */
     while (true)
@@ -329,6 +344,7 @@ static void app_task_run(void *arg)
         }
         next_tick_at_ms = now + APP_TICK_MS - (now - next_tick_at_ms) % APP_TICK_MS;
 
+        app_portal_poll_button();
         /* During modem shutdown keep ACK recovery active while ordinary FSM effects are paused. */
         if (app_sleep_poll(&s_fsm, &s_axes, &s_axes_cfg, now))
         {
@@ -339,6 +355,35 @@ static void app_task_run(void *arg)
             continue;
         }
         run_periodic_services(now);
+#if CONFIG_IVTS_PORTAL_ENABLE
+        if (console_ready && board_usb_is_connected())
+        {
+            char byte;
+            unsigned budget = 64u;
+            while (budget-- != 0u && read(STDIN_FILENO, &byte, 1u) == 1)
+            {
+                if (byte == '\n' || byte == '\r')
+                {
+                    console_line[console_len] = '\0';
+                    if (!console_overflow && strcmp(console_line, "portal start") == 0)
+                    {
+                        app_portal_request();
+                    }
+                    console_len = 0;
+                    console_overflow = false;
+                }
+                else if (console_len + 1u < sizeof console_line)
+                {
+                    console_line[console_len++] = byte;
+                }
+                else
+                {
+                    console_overflow = true;
+                }
+            }
+        }
+#endif
+        app_portal_tick(now, s_axes.ign);
         ivts_fsm_in_t in = collect_fsm_input(now);
         ivts_fsm_out_t out;
         ivts_fsm_state_t before = s_fsm.state;

@@ -106,6 +106,7 @@ jobs:
       - run: flutter test
 
   firmware-quality:
+    name: firmware-quality (${{ matrix.project }}, ${{ matrix.idf }}${{ matrix.portal && ', portal' || '' }})
     needs: changed
     if: needs.changed.outputs.firmware == 'true'
     runs-on: ubuntu-latest
@@ -115,8 +116,13 @@ jobs:
         include:
           - project: esp-idf
             idf: v5.5.3
+            portal: false
+          - project: esp-idf
+            idf: v5.5.3
+            portal: true
           - project: esp-idf-legacy
             idf: v5.4.1
+            portal: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -152,9 +158,19 @@ jobs:
         run: |
           python -m pip install pytest
           python -m pytest -q tests
+      - name: Portal regressions with address and undefined behavior sanitizers
+        if: matrix.portal
+        working-directory: iot-vehicle-tracking-system-firmware/esp-idf
+        env:
+          IVTS_HOST_SANITIZE: '1'
+        run: |
+          python -m pytest -q tests/test_setup_button.py tests/test_portal_runtime.py
+          python -m pytest -q tests/test_config_transaction.py tests/test_portal_network.py tests/test_config_portal_transport.py
+          python -m pytest -q tests/test_app_flow.py -k 'maintenance or setup_before_sleep or setup_during_radio_stop'
       - name: ESP32-S3 cross-compile and partition validation
         uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: ${{ matrix.idf }}
           target: esp32s3
           path: iot-vehicle-tracking-system-firmware/${{ matrix.project }}
+          command: idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults${{ matrix.portal && ';sdkconfig.portal.defaults' || '' }}" build

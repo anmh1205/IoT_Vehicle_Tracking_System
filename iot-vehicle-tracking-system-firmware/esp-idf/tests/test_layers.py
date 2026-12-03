@@ -82,6 +82,7 @@ class Layers(unittest.TestCase):
             "components/obd/src/obd_task.c",
             "components/ota/src/ota_task.c",
             "components/storage/src/storage_task.c",
+            "components/config-portal/src/portal_task.c",
         }
         self.assert_include_boundaries(
             lambda header: header.startswith("freertos/"),
@@ -132,7 +133,7 @@ class Layers(unittest.TestCase):
         levels = {
             "boot": 0, "runtime": 0,
             "fw": 1, "command": 1, "publish": 1, "session": 1, "power": 1,
-            "device": 2, "persist": 2,
+            "config": 1, "device": 2, "persist": 2,
         }
 
         def module(relative):

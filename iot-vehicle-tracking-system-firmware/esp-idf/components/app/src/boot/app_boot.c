@@ -22,6 +22,8 @@
 #include "platform/platform.h"
 #include "runtime/runtime.h"
 #include "sdkconfig.h"
+#include "config/config_transaction.h"
+#include "config/config_portal.h"
 #include "session/session_tracker.h"
 #include "storage/storage.h"
 
@@ -87,6 +89,11 @@ static void load_persisted_state(ivts_config_t *config)
 /** @brief Apply deployment defaults and log configuration issues before admitting cloud access. */
 static bool resolve_provisioning(ivts_config_t *config)
 {
+    /* A complete NVS/trial configuration owns even deliberately empty optional credentials. */
+    if (ivts_config_validate(config, NULL, 0) == 0u)
+    {
+        return true;
+    }
     bool defaults_ok = fill_deploy_defaults(config);
     ivts_cfg_issue_t config_issues[IVTS_CFG_F_COUNT];
     size_t config_issue_count = ivts_config_validate(config, config_issues, IVTS_CFG_F_COUNT);
@@ -189,6 +196,19 @@ bool app_boot_init(void)
     ivts_config_t config = {0};
     load_persisted_state(&config);
     bool provisioned = resolve_provisioning(&config);
+#if CONFIG_IVTS_PORTAL_ENABLE
+    ivts_err_t transaction = app_config_txn_boot(&config, app_portal_identity_in_use());
+    if (transaction != IVTS_OK && transaction != IVTS_ERR_NOT_FOUND)
+    {
+        IVTS_LOGW(APP_TAG, "config trial recovery=%s", ivts_err_name(transaction));
+        if (app_config_txn_pending())
+        {
+            /* Do not capture data under an uncertain identity while recovery still needs a checkpoint. */
+            return false;
+        }
+    }
+    provisioned = resolve_provisioning(&config);
+#endif
     /*
      * Disable automatic light sleep. The app sleep controller coordinates
      * modem and BLE shutdown before asking the board to sleep.
@@ -214,6 +234,7 @@ bool app_boot_init(void)
     app_device_bind_config_handler(app_config_apply);
     app_fw_update_restore_at_boot(app_cmd_retain_receipt);
     app_wiring_register_acks();
+    app_portal_init(esp_reset_reason() != ESP_RST_DEEPSLEEP);
     IVTS_LOGI(APP_TAG, "firmware version=%s partition=%s pending_verify=%s", ota_running_version(),
               ota_running_partition(), IVTS_LOG_YES(ota_image_pending_verify()));
     IVTS_LOGI(APP_TAG, "device id=%s boot_id=%lu provisioned=%s tracking=%s broker=%s:%u",
