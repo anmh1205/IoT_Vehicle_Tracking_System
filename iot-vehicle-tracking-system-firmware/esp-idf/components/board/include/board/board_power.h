@@ -18,7 +18,7 @@ typedef enum
     BOARD_WAKE_TIMER, /**< Timer wake with no GPIO wake bit. */
     BOARD_WAKE_IMU, /**< IMU wake, asserted armed INT1 or motion awaiting app dispatch. */
     BOARD_WAKE_OTHER, /**< Another wake reason or rejected sleep. */
-    BOARD_WAKE_SETUP /**< BOOT/GPIO0 setup request, independent of motion. */
+    BOARD_WAKE_SETUP /**< BOOT/GPIO0 wake to qualify a setup hold; not motion or an accepted setup request. */
 } board_wake_t;
 
 /** @brief Caller-owned sleep request borrowed until sleep entry returns or the device resets. */

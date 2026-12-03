@@ -57,5 +57,7 @@ bool board_imu_ok(void);
  * @note Context: Task context after startup. Non-blocking.
  */
 bool board_rtc_ok(void);
-/** @brief Consume one debounced setup-button request. App task only; non-blocking. */
+/** @brief Consume one debounced 3-second setup hold. App task only; non-blocking. */
 bool board_setup_button_take_request(void);
+/** @brief Raw press or qualified request pending; reserve wake/reboot until hold qualification completes. */
+bool board_setup_button_pending(void);

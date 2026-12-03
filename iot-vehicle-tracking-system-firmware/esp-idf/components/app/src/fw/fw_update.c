@@ -385,7 +385,7 @@ void app_fw_update_poll(uint64_t now_ms)
             s_update.nvs_retry_at_ms = now_ms + NVS_RETRY_MS;
         }
     }
-    if (s_update.reboot_at_ms != 0u && now_ms >= s_update.reboot_at_ms)
+    if (s_update.reboot_at_ms != 0u && now_ms >= s_update.reboot_at_ms && !app_device_local_service_active())
     {
         platform_restart("ota_reboot");
     }

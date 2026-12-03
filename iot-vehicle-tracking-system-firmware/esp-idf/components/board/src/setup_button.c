@@ -9,10 +9,14 @@
 #include <stdatomic.h>
 
 #define BUTTON_DEBOUNCE_MS 30u
+#define BUTTON_HOLD_MS 3000u
 static bool s_enabled; /* Published before starting the board task. */
 static bool s_raw_pressed; /* Debounce state is owned only by the board task. */
 static bool s_stable_pressed;
 static uint64_t s_changed_at;
+static uint64_t s_pressed_at;
+static bool s_hold_valid;
+static bool s_fired;
 static atomic_bool s_pending; /* Board publishes; the app consumes. */
 
 static esp_err_t configure_input(void)
@@ -47,12 +51,12 @@ esp_err_t board_setup_button_init(bool enabled)
     }
     s_enabled = true;
     s_raw_pressed = gpio_get_level((gpio_num_t)BOARD_PIN_SETUP_BUTTON) == 0;
-    s_stable_pressed = board_wake_cause() == BOARD_WAKE_SETUP && s_raw_pressed;
+    s_stable_pressed = false;
     s_changed_at = board_uptime_ms();
-    if (board_wake_cause() == BOARD_WAKE_SETUP)
-    {
-        board_setup_button_note_wake();
-    }
+    /* A wake reason alone never qualifies setup: observe a full hold after GPIO becomes readable. */
+    s_pressed_at = s_changed_at;
+    s_hold_valid = s_raw_pressed;
+    s_fired = false;
     return ESP_OK;
 }
 
@@ -67,14 +71,24 @@ void board_setup_button_poll(uint64_t now_ms)
     {
         s_raw_pressed = pressed;
         s_changed_at = now_ms;
+        s_hold_valid = pressed;
+        if (pressed)
+        {
+            s_pressed_at = now_ms;
+        }
     }
     if (pressed != s_stable_pressed && now_ms - s_changed_at >= BUTTON_DEBOUNCE_MS)
     {
         s_stable_pressed = pressed;
-        if (pressed)
+        if (!pressed)
         {
-            atomic_store(&s_pending, true);
+            s_fired = false;
         }
+    }
+    if (pressed && s_stable_pressed && s_hold_valid && !s_fired && now_ms - s_pressed_at >= BUTTON_HOLD_MS)
+    {
+        atomic_store(&s_pending, true);
+        s_fired = true;
     }
 }
 
@@ -105,14 +119,5 @@ void board_setup_button_restore(void)
     {
         (void)esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_EXT0);
         (void)configure_input();
-    }
-}
-
-void board_setup_button_note_wake(void)
-{
-    /* Preserve a short wake press even if it has already been released before tasks resume. */
-    if (s_enabled)
-    {
-        atomic_store(&s_pending, true);
     }
 }

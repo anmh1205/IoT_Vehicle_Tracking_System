@@ -34,7 +34,8 @@ MCU-RTS is GPIO21; hardware flow control is unused and this mitigation leaves it
 untouched. GPIO36 is bare-chip package pin 41, not a module pin. Deep-sleep motion
 wake remains unavailable on GPIO36; deep sleep uses the timer and, when the
 configuration portal is enabled, active-low BOOT/GPIO0 wake. Setup wake does not
-represent motion. Press BOOT after startup; holding it across reset selects the
+represent motion. Hold BOOT for 3 seconds after startup; a short wake press does
+not open setup. Continue holding after sleep wake. Holding it across reset selects the
 ROM download mode.
 
 ### Evidence and limits

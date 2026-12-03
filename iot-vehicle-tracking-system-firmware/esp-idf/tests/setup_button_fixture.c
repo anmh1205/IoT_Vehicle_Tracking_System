@@ -14,7 +14,7 @@ static uint64_t s_now;
 static int s_level = 1;
 static uint32_t s_causes;
 static unsigned s_input_configs, s_arms, s_light_entries, s_deep_entries, s_restores;
-static bool s_fail_arm, s_press_at_arm, s_timer_wake;
+static bool s_fail_arm, s_press_at_arm, s_timer_wake, s_hold_on_wake;
 
 uint64_t board_uptime_ms(void) { return s_now; }
 const char *esp_err_to_name(esp_err_t error)
@@ -122,8 +122,7 @@ esp_err_t esp_light_sleep_start(void)
 {
     assert(s_arms == 1u);
     s_light_entries++;
-    /* The user releases the wake press before the app can read GPIO0. */
-    s_level = 1;
+    s_level = s_hold_on_wake ? 0 : 1;
     s_causes = BIT(s_timer_wake ? ESP_SLEEP_WAKEUP_TIMER : ESP_SLEEP_WAKEUP_EXT0);
     return ESP_OK;
 }
@@ -148,19 +147,60 @@ static void debounce(void)
     sample(50u, 0);
     assert(!board_setup_button_take_request());
     sample(60u, 0);
-    assert(board_setup_button_take_request());
-    sample(1000u, 0);
     assert(!board_setup_button_take_request());
-    sample(1010u, 1);
-    sample(1030u, 0);
-    sample(1100u, 0);
+    sample(3029u, 0);
+    assert(!board_setup_button_take_request());
+    sample(3030u, 0);
+    assert(board_setup_button_take_request());
+    sample(10000u, 0);
+    assert(!board_setup_button_take_request());
+    sample(10010u, 1);
+    sample(10030u, 0);
+    sample(14000u, 0);
     assert(!board_setup_button_take_request()); /* A bouncing release must not rearm. */
-    sample(1200u, 1);
-    sample(1230u, 1);
-    sample(1300u, 0);
-    sample(1330u, 0);
+    sample(15000u, 1);
+    sample(15030u, 1);
+    sample(16000u, 0);
+    sample(18999u, 0);
+    assert(!board_setup_button_take_request());
+    sample(19000u, 0);
     assert(board_setup_button_take_request());
     assert(!board_setup_button_take_request());
+}
+
+static void threshold(uint64_t start)
+{
+    sample(start, 0);
+    sample(start + 30u, 0);
+    sample(start + 2999u, 0);
+    assert(!board_setup_button_take_request());
+    sample(start + 3000u, 0);
+    assert(board_setup_button_take_request());
+    sample(start + 9000u, 0);
+    assert(!board_setup_button_take_request());
+}
+
+static void interrupted_hold(bool bouncing)
+{
+    sample(100u, 0);
+    sample(130u, 0);
+    sample(3098u, 0);
+    assert(!board_setup_button_take_request());
+    sample(3099u, 1);
+    if (bouncing)
+    {
+        sample(3100u, 0);
+        sample(6099u, 0);
+        assert(!board_setup_button_take_request());
+        sample(6100u, 0);
+        assert(board_setup_button_take_request());
+    }
+    else
+    {
+        sample(3129u, 1);
+        sample(10000u, 1);
+        assert(!board_setup_button_take_request());
+    }
 }
 
 int main(int argc, char **argv)
@@ -172,12 +212,46 @@ int main(int argc, char **argv)
     {
         s_causes = BIT(ESP_SLEEP_WAKEUP_EXT0);
         s_level = strcmp(name, "deep_held") == 0 ? 0 : 1;
+        s_now = 500u;
     }
     board_power_capture_wake();
     assert(board_setup_button_init(enabled) == ESP_OK);
     if (strcmp(name, "debounce") == 0)
     {
         debounce();
+    }
+    else if (strcmp(name, "hold_threshold") == 0 || strcmp(name, "hold_uptime64") == 0 ||
+             strcmp(name, "hold_zero") == 0)
+    {
+        threshold(strcmp(name, "hold_uptime64") == 0 ? (UINT64_C(1) << 32u) - 1000u
+                  : strcmp(name, "hold_zero") == 0   ? 0u
+                                                     : 100u);
+    }
+    else if (strcmp(name, "qualified_release") == 0)
+    {
+        sample(100u, 0);
+        sample(130u, 0);
+        sample(3100u, 0);
+        sample(3101u, 1);
+        sample(3131u, 1);
+        assert(board_setup_button_take_request());
+        assert(!board_setup_button_take_request());
+    }
+    else if (strcmp(name, "short_release") == 0 || strcmp(name, "release_bounce") == 0)
+    {
+        interrupted_hold(strcmp(name, "release_bounce") == 0);
+    }
+    else if (strcmp(name, "sleep_preparation") == 0)
+    {
+        sample(100u, 0);
+        sample(130u, 0);
+        const board_sleep_req_t request = {.seconds = 60u};
+        assert(board_sleep(&request) == BOARD_WAKE_SETUP && s_light_entries == 0u);
+        assert(!board_setup_button_take_request());
+        sample(3099u, 0);
+        assert(!board_setup_button_take_request());
+        sample(3100u, 0);
+        assert(board_setup_button_take_request());
     }
     else if (!enabled)
     {
@@ -190,10 +264,12 @@ int main(int argc, char **argv)
     }
     else if (strcmp(name, "deep_released") == 0 || strcmp(name, "deep_held") == 0)
     {
-        assert(board_wake_cause() == BOARD_WAKE_SETUP && board_setup_button_take_request());
-        sample(100u, s_level);
-        sample(200u, s_level);
+        assert(board_wake_cause() == BOARD_WAKE_SETUP && !board_setup_button_take_request());
+        sample(530u, s_level);
+        sample(3499u, s_level);
         assert(!board_setup_button_take_request());
+        sample(3500u, s_level);
+        assert(board_setup_button_take_request() == (strcmp(name, "deep_held") == 0));
     }
     else if (strcmp(name, "classification") == 0)
     {
@@ -209,6 +285,7 @@ int main(int argc, char **argv)
         s_fail_arm = strstr(name, "fail") != NULL;
         s_press_at_arm = strstr(name, "race") != NULL;
         s_timer_wake = strcmp(name, "timer") == 0;
+        s_hold_on_wake = strcmp(name, "light_held") == 0;
         const board_sleep_req_t request = {.deep = deep, .seconds = 60u};
         board_wake_t wake = board_sleep(&request);
         assert(s_restores == 1u && s_input_configs == 2u);
@@ -226,9 +303,14 @@ int main(int argc, char **argv)
         }
         else
         {
-            assert(wake == BOARD_WAKE_SETUP && board_setup_button_take_request());
+            assert(wake == BOARD_WAKE_SETUP && !board_setup_button_take_request());
             assert(s_light_entries == (s_press_at_arm ? 0u : 1u));
             assert(s_deep_entries == 0u);
+            sample(100u, s_level);
+            sample(3099u, s_level);
+            assert(!board_setup_button_take_request());
+            sample(3100u, s_level);
+            assert(board_setup_button_take_request() == (s_level == 0));
         }
     }
     return 0;

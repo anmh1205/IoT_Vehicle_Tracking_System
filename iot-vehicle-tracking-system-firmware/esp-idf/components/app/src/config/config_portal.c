@@ -7,6 +7,7 @@
 #include "config/config_transaction.h"
 #include "config_portal/config_portal.h"
 #include "app_internal.h"
+#include "board/board.h"
 #include "command/command.h"
 #include "device/device.h"
 #include "fw/fw_update.h"
@@ -59,7 +60,12 @@ bool app_portal_identity_in_use(void)
 
 static bool identity_locked(void) { return app_device_config()->device_id[0] != '\0' && app_portal_identity_in_use(); }
 
-bool app_portal_owns_radio(void) { return config_portal_is_running(); }
+bool app_portal_reserves_radio(void) { return s_requested || config_portal_is_running(); }
+
+static bool configuration_available(void)
+{
+    return !app_fw_update_in_progress() && !ota_image_pending_verify() && !app_cmd_blocks_sleep();
+}
 
 static bool rollback_blocked(void)
 {
@@ -86,14 +92,26 @@ void app_portal_request(void)
         s_requested = true;
         s_request_deadline = app_now() + PORTAL_IDLE_MS;
         app_device_set_maintenance_active(true);
+        app_device_set_local_service_active(true);
     }
 }
 
 bool app_portal_busy(void)
 {
-    return s_requested || config_portal_is_running() || app_config_txn_trial() ||
-           app_config_txn_state() == APP_CONFIG_TXN_STAGED || app_config_txn_state() == APP_CONFIG_TXN_COMMITTING ||
-           app_config_txn_state() == APP_CONFIG_TXN_REVERTING || s_reboot;
+    return (s_ready && board_setup_button_pending()) || s_requested || config_portal_is_running() ||
+           app_config_txn_trial() || app_config_txn_state() == APP_CONFIG_TXN_STAGED ||
+           app_config_txn_state() == APP_CONFIG_TXN_COMMITTING || app_config_txn_state() == APP_CONFIG_TXN_REVERTING ||
+           s_reboot;
+}
+
+void app_portal_poll_button(void)
+{
+    if (board_setup_button_take_request())
+    {
+        app_portal_request();
+    }
+    app_device_set_maintenance_active(app_portal_busy() || app_config_txn_pending());
+    app_device_set_local_service_active(app_portal_reserves_radio() || (s_ready && board_setup_button_pending()));
 }
 
 void app_portal_init(bool cold_boot)
@@ -167,6 +185,7 @@ static void config_json(ivts_jw_t *w)
     ivts_jw_uint(w, "unassigned_record_count", c->device_id[0] == '\0' ? storage_queue_count() : 0u);
     ivts_jw_str(w, "pending_transaction_id", app_config_txn_pending() ? app_config_txn_id() : "");
     ivts_jw_str(w, "transaction_state", state_name());
+    ivts_jw_bool(w, "configuration_locked", !configuration_available());
     ivts_jw_obj_begin(w, "config");
 #define TEXT(field) ivts_jw_str(w, #field, c->field)
 #define NUMBER(field) ivts_jw_uint(w, #field, c->field)
@@ -200,6 +219,7 @@ static void status_json(ivts_jw_t *w, uint64_t now)
     ivts_jw_bool(w, "provisioned", app_device_is_provisioned());
     ivts_jw_str(w, "pending_transaction_id", app_config_txn_pending() ? app_config_txn_id() : "");
     ivts_jw_str(w, "transaction_state", state_name());
+    ivts_jw_bool(w, "configuration_locked", !configuration_available());
     ivts_jw_uint(w, "portal_remaining_ms",
                  now < s_opened_at + PORTAL_TOTAL_MS ? s_opened_at + PORTAL_TOTAL_MS - now : 0u);
     ivts_jw_uint(w, "ignition", (unsigned)t->ignition);
@@ -258,7 +278,14 @@ static void handle_request(uint64_t now)
     ivts_jw_obj_begin(&w, NULL);
     int status = 200;
     const char *error = NULL;
-    if (s_request.operation == CONFIG_PORTAL_STATUS)
+    bool mutation = s_request.operation == CONFIG_PORTAL_VALIDATE || s_request.operation == CONFIG_PORTAL_STAGE ||
+                    s_request.operation == CONFIG_PORTAL_CONFIRM || s_request.operation == CONFIG_PORTAL_CANCEL;
+    if (mutation && !configuration_available())
+    {
+        status = 423;
+        error = "configuration_busy";
+    }
+    else if (s_request.operation == CONFIG_PORTAL_STATUS)
     {
         status_json(&w, now);
     }
@@ -407,13 +434,13 @@ static void handle_request(uint64_t now)
 
 void app_portal_tick(uint64_t now, ivts_ignition_t ignition)
 {
-    bool safe = ignition == IVTS_IGN_OFF && !app_fw_update_in_progress() && !ota_image_pending_verify() &&
-                !app_cmd_blocks_sleep();
+    (void)ignition; /* Physical maintenance entry is available in every operating mode. */
+    bool safe = configuration_available();
     if (s_requested && now >= s_request_deadline)
     {
         s_requested = false;
     }
-    if (s_ready && s_requested && safe)
+    if (s_ready && s_requested)
     {
         (void)obd_stop();
         if (obd_is_stopped())
@@ -427,7 +454,7 @@ void app_portal_tick(uint64_t now, ivts_ignition_t ignition)
     }
     if (config_portal_is_running())
     {
-        if (!safe || s_close || config_portal_is_stopping() || now >= s_opened_at + PORTAL_TOTAL_MS ||
+        if (s_close || config_portal_is_stopping() || now >= s_opened_at + PORTAL_TOTAL_MS ||
             now >= config_portal_last_activity_ms() + PORTAL_IDLE_MS)
         {
             s_close = config_portal_stop() != IVTS_OK;
@@ -462,6 +489,7 @@ void app_portal_tick(uint64_t now, ivts_ignition_t ignition)
         platform_restart("portal_config");
     }
     app_device_set_maintenance_active(app_portal_busy() || app_config_txn_pending());
+    app_device_set_local_service_active(app_portal_reserves_radio() || (s_ready && board_setup_button_pending()));
 }
 #else
 void app_portal_init(bool cold_boot) { (void)cold_boot; }
@@ -471,7 +499,8 @@ void app_portal_tick(uint64_t now_ms, ivts_ignition_t ignition)
     (void)ignition;
 }
 void app_portal_request(void) {}
+void app_portal_poll_button(void) {}
 bool app_portal_busy(void) { return false; }
-bool app_portal_owns_radio(void) { return false; }
+bool app_portal_reserves_radio(void) { return false; }
 bool app_portal_identity_in_use(void) { return false; }
 #endif

@@ -10,11 +10,12 @@
 #include "command/command.h"
 #include "obd/obd.h"
 
-static bool s_radio_owned = true;
+static bool s_request_pending = true;
+static bool s_radio_owned;
 static bool s_stopped = true;
 static unsigned s_starts;
 bool app_portal_busy(void) { return true; }
-bool app_portal_owns_radio(void) { return s_radio_owned; }
+bool app_portal_reserves_radio(void) { return s_request_pending || s_radio_owned; }
 bool obd_is_stopped(void) { return s_stopped; }
 ivts_err_t obd_start(void)
 {
@@ -54,6 +55,11 @@ int main(void)
     ivts_axes_t axes = {.ign = IVTS_IGN_ON};
     ivts_axes_cfg_t cfg = {0};
     ivts_fsm_out_t out = {.actions = IVTS_ACT_OBD_START};
+    app_fsm_actions_execute(&out, &fsm, &axes, &cfg);
+    assert(s_starts == 0u);
+    s_request_pending = false;
+    s_radio_owned = true;
+    out.actions = 0;
     app_fsm_actions_execute(&out, &fsm, &axes, &cfg);
     assert(s_starts == 0u);
     s_radio_owned = false;

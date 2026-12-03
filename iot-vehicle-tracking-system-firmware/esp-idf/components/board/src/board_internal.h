@@ -22,12 +22,9 @@
 /** Setup input initialization and board-task-only debounce; no callbacks run on the app. */
 esp_err_t board_setup_button_init(bool enabled);
 void board_setup_button_poll(uint64_t now_ms);
-/** Pending/raw input prevents losing a press at the hardware sleep boundary. */
-bool board_setup_button_pending(void);
 /** Arm independent active-low EXT0 wake for both sleep modes; restore the digital input afterward. */
 esp_err_t board_setup_button_arm_wake(void);
 void board_setup_button_restore(void);
-void board_setup_button_note_wake(void);
 
 /**
  * @brief Translate a board SDK result to an IVTS result.

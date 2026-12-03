@@ -28,7 +28,13 @@ The app must retry/report a stop failure rather than assuming the radios stopped
 
 ## Browser flow and API
 
-The app's BOOT/GPIO0 request opens the setup SSID after maintenance admission.
+The app's qualified 3-second BOOT/GPIO0 hold opens the setup SSID from any FSM or
+ignition state after OBD stops. A raw wake event does not itself open setup.
+Opening/open/stopping reserves the OBD radio; a closed configuration trial does
+not reserve it. Existing OTA work continues, with configuration writes locked
+until OTA/verification or pending command work completes. Accepted remote/OTA
+reboots wait for local input and the setup network to release ownership. Firmware
+health confirmation and its failure rollback deadline remain active.
 DHCP advertises `192.168.4.1` as gateway and DNS. DNS A questions, including those
 with EDNS0, resolve to that address. Captive HTTP probes receive a 303 redirect
 with a nonempty HTML link to that canonical origin. Connect to the SSID and tap

@@ -245,7 +245,6 @@ void board_setup_button_poll(uint64_t now_ms)
 bool board_setup_button_pending(void) { return false; }
 esp_err_t board_setup_button_arm_wake(void) { return ESP_OK; }
 void board_setup_button_restore(void) {}
-void board_setup_button_note_wake(void) {}
 esp_err_t esp_light_sleep_start(void)
 {
     assert(!s_pin_high);

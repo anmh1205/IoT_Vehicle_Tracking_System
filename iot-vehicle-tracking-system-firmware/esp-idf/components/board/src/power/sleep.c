@@ -122,7 +122,6 @@ board_wake_t board_sleep(const board_sleep_req_t *req)
     }
     if (board_setup_button_pending())
     {
-        board_setup_button_note_wake();
         return BOARD_WAKE_SETUP;
     }
     uint32_t motion_seq;
@@ -137,10 +136,6 @@ board_wake_t board_sleep(const board_sleep_req_t *req)
     {
         arm_timer_wake(req->seconds);
         wake = req->deep ? board_sleep_enter_deep(req->seconds, arm_imu) : board_sleep_enter_light(arm_imu);
-    }
-    if (wake == BOARD_WAKE_SETUP)
-    {
-        board_setup_button_note_wake();
     }
     board_setup_button_restore();
     board_task_resume_imu();

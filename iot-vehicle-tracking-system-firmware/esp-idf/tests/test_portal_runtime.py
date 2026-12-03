@@ -32,10 +32,23 @@ def portal_executable():
     "timeout", "no_adapter", "init_failure", "ambiguous_stage", "commit_recovery",
     "close", "idle", "first_backlog", "identified_backlog",
     "ambiguous_confirm", "ambiguous_cancel", "identity_trial_backlog",
-    "cancel_backoff", "identity_storage_unknown", "identity_timeout", "repeated_activation",
+    "cancel_backoff", "identity_storage_unknown", "identity_timeout", "repeated_activation", "unqualified_input",
+    "firmware_overlap_expiry",
 ])
 def test_portal_runtime(portal_executable, case):
     subprocess.run([portal_executable, case], check=True, timeout=5)
+
+
+@pytest.mark.parametrize("state", range(7), ids=["init", "check_ign", "driving", "parked", "alarm", "heartbeat", "sleep"])
+@pytest.mark.parametrize("ignition", range(3), ids=["unknown", "off", "on"])
+def test_physical_entry_from_every_mode(portal_executable, state, ignition):
+    subprocess.run([portal_executable, f"physical_{state}_{ignition}"], check=True, timeout=5)
+
+
+@pytest.mark.parametrize("reason", range(3), ids=["ota", "pending_verify", "pending_command"])
+@pytest.mark.parametrize("trial", [False, True])
+def test_entry_while_configuration_writes_are_busy(portal_executable, reason, trial):
+    subprocess.run([portal_executable, f"firmware_work_{reason}_{int(trial)}"], check=True, timeout=5)
 
 
 def test_maintenance_inhibits_all_sleep_modes(tmp_path):

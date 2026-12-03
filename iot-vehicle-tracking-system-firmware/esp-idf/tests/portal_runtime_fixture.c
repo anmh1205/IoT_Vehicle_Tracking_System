@@ -20,6 +20,7 @@
 #include "ota/ota.h"
 #include "esp_mac.h"
 #include "ivts_core/payload/json_fields.h"
+#include "ivts_core/fsm/fsm.h"
 
 static ivts_config_t s_config;
 static ivts_config_t s_active;
@@ -28,6 +29,7 @@ static ivts_session_id_t s_session;
 static uint64_t s_now = 1000u;
 static bool s_provisioned = true;
 static bool s_maintenance;
+static bool s_local_service;
 static bool s_setup_present = true;
 static ivts_err_t s_adapter_init_result;
 static bool s_running;
@@ -37,6 +39,9 @@ static bool s_ota_busy;
 static bool s_pending_image;
 static bool s_command_blocks;
 static bool s_command_pending;
+static bool s_button_held;
+static bool s_button_qualified;
+static ivts_ignition_t s_request_ignition = IVTS_IGN_OFF;
 static bool s_unflushed;
 static bool s_publisher_busy;
 static bool s_fail_config;
@@ -63,12 +68,21 @@ static char s_response[CONFIG_PORTAL_RESPONSE_MAX + 1u];
 static int s_status;
 
 uint64_t app_now(void) { return s_now; }
+bool board_setup_button_pending(void) { return s_button_held || s_button_qualified; }
+bool board_setup_button_take_request(void)
+{
+    bool request = s_button_qualified;
+    s_button_qualified = false;
+    return request;
+}
 const ivts_config_t *app_device_config(void) { return &s_config; }
 void app_device_set_config(const ivts_config_t *config) { s_config = *config; }
 bool app_device_is_provisioned(void) { return s_provisioned; }
 bool app_link_is_broker_up(void) { return false; }
 void app_device_set_maintenance_active(bool active) { s_maintenance = active; }
 bool app_device_maintenance_active(void) { return s_maintenance; }
+bool app_device_local_service_active(void) { return s_local_service; }
+void app_device_set_local_service_active(bool active) { s_local_service = active; }
 const ivts_telemetry_t *app_telemetry_view(void) { return &s_telemetry; }
 bool app_fw_update_in_progress(void) { return s_ota_busy; }
 bool ota_image_pending_verify(void) { return s_pending_image; }
@@ -276,7 +290,7 @@ static void request(config_portal_operation_t operation, const char *body, const
     s_activity = s_now;
     s_status = 0;
     s_response[0] = '\0';
-    tick(IVTS_IGN_OFF);
+    tick(s_request_ignition);
     assert(s_status != 0 && !s_mailbox_pending);
 }
 
@@ -319,25 +333,26 @@ static void lifecycle(void)
     assert(!app_portal_busy() && !s_running);
     app_portal_request();
     assert(s_maintenance);
+    assert(app_portal_reserves_radio());
+    s_obd_stopped = false;
     tick(IVTS_IGN_UNKNOWN);
     tick(IVTS_IGN_ON);
     assert(s_starts == 0u);
-    s_obd_stopped = false;
     tick(IVTS_IGN_OFF);
-    assert(s_obd_stops == 1u && s_starts == 0u);
+    assert(s_obd_stops == 3u && s_starts == 0u);
     s_obd_stopped = true;
     s_ota_busy = true;
-    tick(IVTS_IGN_OFF);
-    assert(s_starts == 0u);
+    tick(IVTS_IGN_ON);
+    assert(s_starts == 1u && s_maintenance);
     s_ota_busy = false;
     s_pending_image = true;
-    tick(IVTS_IGN_OFF);
-    assert(s_starts == 0u);
-    s_pending_image = false;
-    tick(IVTS_IGN_OFF);
-    assert(s_starts == 1u && app_portal_busy());
     tick(IVTS_IGN_ON);
-    assert(s_stops == 1u && !app_portal_busy() && !s_maintenance);
+    assert(s_starts == 1u && s_stops == 0u);
+    s_pending_image = false;
+    tick(IVTS_IGN_UNKNOWN);
+    assert(s_starts == 1u && app_portal_busy());
+    tick(IVTS_IGN_OFF);
+    assert(s_stops == 0u && s_maintenance);
 }
 
 static void repeated_activation(void)
@@ -350,9 +365,145 @@ static void repeated_activation(void)
     }
     assert(s_starts == 1u);
     tick(IVTS_IGN_ON);
-    assert(s_stops == 1u && !app_portal_busy());
+    assert(s_stops == 0u && app_portal_busy());
     tick(IVTS_IGN_OFF);
     assert(s_starts == 1u);
+}
+
+static void physical_entry(int state, int ignition)
+{
+    assert(state >= 0 && state < IVTS_ST_COUNT);
+    assert(ignition >= 0 && ignition <= IVTS_IGN_ON);
+    ivts_ignition_t ign = (ivts_ignition_t)ignition;
+    app_portal_init(false);
+    s_button_held = true;
+    app_portal_poll_button();
+    assert(s_maintenance && !app_portal_reserves_radio());
+    tick(ign);
+    assert(!s_running && s_starts == 0u);
+    s_button_qualified = true;
+    app_portal_poll_button();
+    assert(app_portal_reserves_radio());
+    tick(ign);
+    assert(s_running && s_starts == 1u && s_maintenance);
+    const ivts_fsm_cfg_t policy = {.tracking_ms = 1000u,
+                                   .alarm_ms = 3000u,
+                                   .alarm_timeout_ms = 300000u,
+                                   .heartbeat_s = 60u,
+                                   .status_ms = 60000u,
+                                   .check_ign_max_ms = 5000u,
+                                   .parked_settle_ms = 20000u,
+                                   .awake_max_ms = 90000u,
+                                   .sleep_enabled = true};
+    ivts_fsm_t fsm = {.state = (ivts_fsm_state_t)state, .sleep_mode = IVTS_SLEEP_FAKE};
+    ivts_fsm_in_t input = {.now = 100000u,
+                           .ignition = ign,
+                           .motion = IVTS_MOTION_STATIONARY,
+                           .link_up = true,
+                           .publish_idle = true,
+                           .maintenance_active = app_portal_busy()};
+    ivts_fsm_out_t output;
+    ivts_fsm_step(&fsm, &policy, &input, &output);
+    assert((output.actions & IVTS_ACT_SLEEP) == 0u);
+    if (state == IVTS_ST_SLEEP)
+    {
+        assert(fsm.state == IVTS_ST_CHECK_IGN && (output.actions & IVTS_ACT_WAKE) != 0u);
+    }
+    s_button_held = false;
+    app_portal_poll_button();
+    tick(IVTS_IGN_ON);
+    tick(IVTS_IGN_UNKNOWN);
+    tick(IVTS_IGN_OFF);
+    assert(s_stops == 0u && s_starts == 1u);
+    s_request_ignition = ign;
+    char current_revision[33];
+    revision(current_revision);
+    patch(CONFIG_PORTAL_STAGE, current_revision, "{\"heartbeat_interval_s\":300}");
+    assert(s_status == 200 && s_config_writes == 1u && s_telemetry.ignition == ign);
+}
+
+static void unqualified_input(void)
+{
+    app_portal_init(false);
+    s_button_held = true;
+    app_portal_poll_button();
+    tick(IVTS_IGN_ON);
+    assert(s_maintenance && s_local_service && !s_running);
+    s_button_held = false;
+    app_portal_poll_button();
+    tick(IVTS_IGN_ON);
+    assert(!s_maintenance && !s_local_service && !s_running);
+    s_button_qualified = true; /* A full hold remains qualified if released before the app polls. */
+    app_portal_poll_button();
+    tick(IVTS_IGN_ON);
+    assert(s_running && s_starts == 1u);
+}
+
+static void firmware_overlap_expiry(void)
+{
+    trial_boot();
+    open_portal();
+    s_ota_busy = true;
+    tick(IVTS_IGN_ON);
+    assert(s_running && s_local_service);
+    s_now += 900001u;
+    tick(IVTS_IGN_ON);
+    assert(!s_running && !s_local_service && s_maintenance);
+    assert(app_config_txn_trial() && s_config_writes == 0u);
+}
+
+static void entry_during_firmware_work(int reason, bool trial)
+{
+    if (trial)
+    {
+        trial_boot();
+    }
+    s_ota_busy = reason == 0;
+    s_pending_image = reason == 1;
+    s_command_blocks = reason == 2;
+    open_portal();
+    char current_revision[33];
+    revision(current_revision);
+    tick(IVTS_IGN_ON);
+    assert(s_running && s_stops == 0u);
+    request(CONFIG_PORTAL_CONFIG, NULL, NULL);
+    assert(s_status == 200 && strstr(s_response, "\"configuration_locked\":true") != NULL);
+    request(CONFIG_PORTAL_STATUS, NULL, NULL);
+    assert(s_status == 200);
+    unsigned writes = s_record_attempts;
+    patch(CONFIG_PORTAL_VALIDATE, current_revision, "{\"heartbeat_interval_s\":300}");
+    assert(s_status == 423 && strstr(s_response, "configuration_busy") != NULL);
+    patch(CONFIG_PORTAL_STAGE, current_revision, "{\"heartbeat_interval_s\":300}");
+    assert(s_status == 423);
+    request(CONFIG_PORTAL_CONFIRM, NULL, "local-trial");
+    assert(s_status == 423);
+    request(CONFIG_PORTAL_CANCEL, NULL, "local-trial");
+    assert(s_status == 423 && s_config_writes == 0u && s_record_attempts == writes);
+    if (!trial)
+    {
+        request(CONFIG_PORTAL_CLOSE, NULL, NULL);
+        assert(s_status == 200);
+        tick(IVTS_IGN_ON);
+        assert(!s_running && !s_local_service && !s_maintenance);
+    }
+    s_ota_busy = s_pending_image = s_command_blocks = false;
+    if (trial)
+    {
+        request(CONFIG_PORTAL_CONFIRM, NULL, "local-trial");
+        assert(s_status == 200 && app_config_txn_state() == APP_CONFIG_TXN_COMMITTED);
+    }
+    else
+    {
+        app_portal_request();
+        tick(IVTS_IGN_ON);
+        assert(s_running && s_starts == 2u);
+        patch(CONFIG_PORTAL_STAGE, current_revision, "{\"heartbeat_interval_s\":300}");
+        assert(s_status == 200 && s_config_writes == 1u);
+        request(CONFIG_PORTAL_CLOSE, NULL, NULL);
+        assert(s_status == 200);
+        tick(IVTS_IGN_ON);
+        assert(!s_running && !s_maintenance);
+    }
 }
 
 static void redaction(void)
@@ -415,9 +566,11 @@ static void stage_and_reboot(void)
     tick(IVTS_IGN_OFF);
     assert(s_restarts == 0u);
     s_publisher_busy = false;
+    s_ota_busy = true;
     tick(IVTS_IGN_ON);
     assert(s_restarts == 0u);
-    tick(IVTS_IGN_OFF);
+    s_ota_busy = false;
+    tick(IVTS_IGN_UNKNOWN);
     assert(s_restarts == 1u);
 }
 
@@ -674,7 +827,24 @@ int main(int argc, char **argv)
     assert(argc == 2);
     setup();
     const char *name = argv[1];
-    if (strcmp(name, "repeated_activation") == 0)
+    int state, ignition;
+    if (sscanf(name, "physical_%d_%d", &state, &ignition) == 2)
+    {
+        physical_entry(state, ignition);
+    }
+    else if (sscanf(name, "firmware_work_%d_%d", &state, &ignition) == 2)
+    {
+        entry_during_firmware_work(state, ignition != 0);
+    }
+    else if (strcmp(name, "unqualified_input") == 0)
+    {
+        unqualified_input();
+    }
+    else if (strcmp(name, "firmware_overlap_expiry") == 0)
+    {
+        firmware_overlap_expiry();
+    }
+    else if (strcmp(name, "repeated_activation") == 0)
     {
         repeated_activation();
     }

@@ -36,17 +36,30 @@ device's private handover file. No common password or open-AP fallback exists.
 
 ## Open and use the portal
 
-Press **BOOT (GPIO0)** once after the firmware has started. The button is active
-low with a pull-up, sampled every 20 ms with 30 ms debounce. Holding it produces
-one request; a debounced release rearms it. USB is not required. BOOT/GPIO0 also
-wakes explicit light/deep sleep and preserves the request if released before the
-app resumes. It has a separate wake classification and does not synthesize motion.
+Hold **BOOT (GPIO0) for 3 seconds** after the firmware has started. The button is
+active low with a pull-up, sampled every 20 ms with 30 ms debounce. The hold is
+measured from the first observed LOW; a release before 3000 ms cancels it. Holding
+longer produces one request; a debounced release rearms it. USB is not required.
+BOOT/GPIO0 also wakes explicit light/deep sleep. Continue holding after wake for
+the firmware to observe the full 3 seconds. A short wake press does not open the
+portal; a completed hold remains latched even if released before the app polls.
+Setup wake has a separate classification and does not synthesize motion.
 Do not hold BOOT across power-on/reset: GPIO0 is also the ESP32-S3 download strap.
 
-The request waits for known ignition OFF, no active/pending-verification OTA and
-no scheduled restart or blocking command. The app stops OBD before opening the
-AP. A request expires after five minutes if no safe window is available. Repeated
-presses while requested/open do not queue another opening or extend the window.
+Entry is available from INIT, ignition checking, DRIVING, PARKED, ALARM,
+HEARTBEAT and sleep, including ignition ON or unknown. Ignition changes do not
+close the portal. The app reserves the radio while opening and waits for OBD to
+stop before starting the AP. A request expires after five minutes if radio
+shutdown cannot finish. Repeated holds while requested/open do not queue another
+opening or extend the window.
+
+The page is available during an existing OTA download, image verification or
+pending command. Configuration validation/save/confirm/cancel returns
+`configuration_busy` until that operation finishes, and the UI explains the lock.
+Downloads and health checks continue. Accepted command/OTA reboots wait while
+local physical input or the setup network owns the device; closing/expiry releases
+that hold even if a separate configuration trial remains. A failed running
+image's health deadline still triggers normal OTA rollback.
 
 On a cold boot with incomplete device configuration, the app also requests setup.
 A timer or motion deep-sleep wake does not reopen it. As an alternative service
@@ -91,7 +104,7 @@ HTTP response. Reconnect and authenticate after reboot to inspect the trial.
 Choose **Keep these settings** to confirm the trial locally or **Cancel** to
 request restoration of the previous configuration. Boot checkpoints completion
 of that restoration before using the previous settings. An unconfirmed trial
-expires after five minutes in a safe maintenance window; a transaction admits
+expires after five minutes once configuration writes are available; a transaction admits
 at most two automatic trial attempts.
 
 Device identity is protected across that entire transition. If records, a trip,
@@ -104,7 +117,8 @@ the first switch to a new ID. A cancelled identity that has already been restore
 is never resurrected by later records belonging to the old ID.
 
 Initial provisioning without a previous valid configuration returns to setup
-after completed cancellation. Unknown ignition/ignition ON defers disruptive reboot.
+after completed cancellation. A requested configuration reboot is allowed from
+any ignition state after OTA/command work and pending capture/publication finish.
 Both broker success and broker failure remain observations for the operator;
 neither automatically approves the configuration.
 
@@ -119,9 +133,9 @@ inspection. Runtime retry attempts back off rather than writing flash on every t
 
 The app owns configuration, revision checks and NVS operations. HTTP handlers
 communicate through a bounded copied mailbox. MQTT configuration commands and
-OTA/restart operations are excluded while maintenance owns the device. Every
+new OTA/restart commands are excluded while maintenance owns the device. Every
 sleep mode, including simulated sleep, is inhibited during maintenance. Closing,
-expiry or ignition ON revokes the portal and restores normal FSM control;
+or expiry revokes the portal and restores normal FSM control;
 partial adapter cleanup remains busy and is retried. Once actual portal radio
 ownership ends, the app reconciles OBD demand even if maintenance delayed the
 one-time transition into driving.
@@ -130,9 +144,13 @@ one-time transition into driving.
 
 Run `python -m pytest tests -q` for host regressions, including configuration
 patches, transaction failure injection, app maintenance, transport input and
-factory record generation, GPIO0 debounce/sleep wake, DHCP advertisement and OS
+factory record generation, the exact 2999/3000 ms hold boundary, early release,
+debounce, long uptime and sleep wake, every FSM/ignition combination, deferred
+reboot ownership, DHCP advertisement and OS
 probe responses. Build with the feature enabled and disabled and
 check partition fit. Use sanitizer-enabled host tests in a supported environment.
+CI runs the portal/transaction boundaries and maintenance reboot regressions
+with address and undefined behavior sanitizers in addition to the full host suite.
 
 Before enabling the feature on fleet devices, bench checks must demonstrate BOOT
 activation while awake and from light/deep sleep, USB activation, Android/iPhone/

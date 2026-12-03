@@ -8,6 +8,7 @@
  */
 #include "persist/persist.h"
 #include "command/command.h"
+#include "device/device.h"
 #include <string.h>
 #include "session/telemetry.h"
 #include "app_internal.h"
@@ -147,6 +148,12 @@ void cmd_restart_on_ack(void)
 {
     if (s_restart_at_ms != 0u)
     {
+        if (app_device_local_service_active())
+        {
+            uint64_t now = app_now();
+            s_restart_at_ms = now == 0u ? 1u : now;
+            return;
+        }
         s_restart_at_ms = 0;
         platform_restart("cmd_restart");
     }
@@ -154,7 +161,7 @@ void cmd_restart_on_ack(void)
 
 void cmd_restart_tick(uint64_t now_ms)
 {
-    if (s_restart_at_ms != 0u && now_ms >= s_restart_at_ms)
+    if (s_restart_at_ms != 0u && now_ms >= s_restart_at_ms && !app_device_local_service_active())
     {
         platform_restart("cmd_restart_timeout");
     }

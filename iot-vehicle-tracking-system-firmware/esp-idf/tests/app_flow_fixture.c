@@ -13,6 +13,8 @@
 #include <string.h>
 #include "app/app.h"
 #include "app_internal.h"
+#include "command/command.h"
+#include "fw/fw_update.h"
 #include "board/board.h"
 #include "device/device.h"
 #include "esp_random.h"
@@ -96,6 +98,7 @@ static uint32_t s_expected_motion_seq; /**< Required app-dispatched motion seque
 static unsigned s_ota_starts;
 static unsigned s_ota_context_clears;
 static bool s_progress_ready; /**< A mock OTA progress event remains available for consumption. */
+static bool s_progress_reboot;
 static bool s_restart_called;
 static bool s_gnss_enabled;
 static unsigned s_reject_gnss_requests; /**< Upcoming GNSS requests rejected before changing modem demand. */
@@ -632,7 +635,7 @@ bool ota_progress_take(ivts_event_t *ev)
         return false;
     }
     *ev = (ivts_event_t){.type = IVTS_EV_OTA_PROGRESS};
-    ev->u.ota_progress.phase = IVTS_OTA_ST_FAILED;
+    ev->u.ota_progress.phase = s_progress_reboot ? IVTS_OTA_ST_REBOOTING : IVTS_OTA_ST_FAILED;
     ev->u.ota_progress.err = IVTS_OTA_E_SOURCE_READ;
     s_progress_ready = false;
     return true;
@@ -964,6 +967,55 @@ static void setup_interrupts_sleep(void)
     assert(app_device_maintenance_active());
 }
 
+/** @brief Hold accepted command/OTA reboot until local maintenance releases ownership. */
+static void maintenance_defers_restart(void)
+{
+    bool firmware = strcmp(s_case_name, "maintenance_ota_reboot") == 0;
+    bool acknowledged = strcmp(s_case_name, "maintenance_command_ack") == 0;
+    app_start();
+    s_now_ms = 1000u;
+    if (firmware)
+    {
+        s_progress_reboot = s_progress_ready = true;
+        app_fw_update_poll(s_now_ms);
+        assert(app_fw_update_in_progress());
+    }
+    else
+    {
+        const cmd_envelope_t command = {.id = "30"};
+        assert(cmd_reboot_handle(&command) == NULL);
+        cmd_restart_on_checkpoint(s_now_ms);
+        assert(cmd_restart_is_scheduled());
+    }
+    app_device_set_maintenance_active(true);
+    s_now_ms = 2000u;
+    app_device_set_local_service_active(true);
+    if (acknowledged)
+    {
+        cmd_restart_on_ack();
+    }
+    s_now_ms = 31000u;
+    app_fw_update_poll(s_now_ms);
+    cmd_restart_tick(s_now_ms);
+    assert(!s_restart_called);
+    app_device_set_local_service_active(false);
+    assert(app_device_maintenance_active()); /* A closed trial must not indefinitely block an accepted OTA reboot. */
+    s_expected_restart_at_ms = s_now_ms;
+    if (setjmp(s_task_exit) == 0)
+    {
+        if (firmware)
+        {
+            app_fw_update_poll(s_now_ms);
+        }
+        else
+        {
+            cmd_restart_tick(s_now_ms);
+        }
+        assert(false);
+    }
+    assert(s_restart_called);
+}
+
 /** @brief Verify that ignition observed during shutdown aborts simulated sleep. */
 static void fake_sleep_abort_on_ignition(void)
 {
@@ -1120,12 +1172,18 @@ static void ota_boot(unsigned tick)
 /** @brief Drive health acknowledgment and deadlines through image acceptance or rollback. */
 static void ota_confirmation(unsigned tick)
 {
+    bool deadline = strncmp(s_case_name, "ota_deadline", 12u) == 0;
     if (tick == 2u)
     {
         expect_message(0, MODEM_TOPIC_FIRMWARE, "\"status\":\"confirming\"");
         assert(s_mark_valid_calls == 0u && s_alarm.seq != 0u);
-        if (strcmp(s_case_name, "ota_deadline") == 0)
+        if (deadline)
         {
+            if (strcmp(s_case_name, "ota_deadline_maintenance") == 0)
+            {
+                app_device_set_maintenance_active(true);
+                app_device_set_local_service_active(true);
+            }
             s_now_ms = (uint64_t)s_ota_context.timeout_s * 1000u;
         }
         else
@@ -1133,7 +1191,7 @@ static void ota_confirmation(unsigned tick)
             ack(true);
         }
     }
-    if (tick == 3u && strcmp(s_case_name, "ota_deadline") == 0)
+    if (tick == 3u && deadline)
     {
         assert(s_mark_valid_calls == 0u && s_rollback_calls == 1u);
         finish();
@@ -1817,7 +1875,7 @@ static void seed_scenario(const char *name)
         }
         return;
     }
-    if (strncmp(name, "ota_confirm", 11u) == 0 || strcmp(name, "ota_deadline") == 0)
+    if (strncmp(name, "ota_confirm", 11u) == 0 || strncmp(name, "ota_deadline", 12u) == 0)
     {
         s_before_tick = ota_confirmation;
         s_alarm = (ivts_motion_alarm_t){.boot_id = BOOT_ID - 1u, .seq = 9u};
@@ -1877,6 +1935,11 @@ int main(int argc, char **argv)
 {
     assert(argc == 2 || argc == 3);
     s_case_name = argv[1];
+    if (strncmp(s_case_name, "maintenance_", 12u) == 0)
+    {
+        maintenance_defers_restart();
+        return 0;
+    }
     if (strcmp(s_case_name, "setup_before_sleep") == 0 || strcmp(s_case_name, "setup_during_radio_stop") == 0)
     {
         setup_interrupts_sleep();
