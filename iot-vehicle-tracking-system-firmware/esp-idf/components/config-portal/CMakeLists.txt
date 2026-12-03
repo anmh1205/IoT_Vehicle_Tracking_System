@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "src/portal_task.c" "src/portal_security.c" "src/portal_dns.c"
+    SRCS "src/portal_task.c" "src/portal_security.c" "src/portal_dns.c" "src/portal_network.c" "src/portal_http.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "src"
     REQUIRES ivts-core

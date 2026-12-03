@@ -6,8 +6,9 @@ menu "IVTS"
         help
             Enable a short-lived authenticated SoftAP portal. Manufacturing must
             provision the separate portal_setup NVS record with unique credentials.
-            Missing credentials keep the portal disabled. Use portal start on the
-            local USB console while ignition is OFF to open a maintenance window.
+            Missing credentials keep the portal disabled. Press BOOT/GPIO0 after
+            startup to open the setup Wi-Fi while ignition is OFF. The button also
+            wakes light/deep sleep. A local USB console accepts portal start too.
 
     menu "Triển khai (deployment)"
         config IVTS_DEFAULT_DEVICE_ID

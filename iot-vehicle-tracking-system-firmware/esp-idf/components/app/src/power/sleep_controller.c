@@ -99,10 +99,11 @@ static void finish_sleep_request(const ivts_fsm_out_t *out, bool stopped, ivts_f
     {
         IVTS_LOGW(APP_TAG, "sleep defer reason=ble_running");
     }
-    if (!stopped || !ble_stopped || s_abort_wake != IVTS_WAKE_OTHER)
+    if (!stopped || !ble_stopped || s_abort_wake != IVTS_WAKE_OTHER || app_device_maintenance_active())
     {
         IVTS_LOGW(APP_TAG, "sleep abort reason=%s",
-                  s_abort_wake == IVTS_WAKE_MOTION     ? "motion"
+                  app_device_maintenance_active()      ? "maintenance"
+                  : s_abort_wake == IVTS_WAKE_MOTION   ? "motion"
                   : !stopped                           ? "modem_running"
                   : s_abort_wake == IVTS_WAKE_IGNITION ? "ignition_on"
                                                        : "ble_running");
@@ -174,7 +175,7 @@ bool app_sleep_poll(ivts_fsm_t *fsm, ivts_axes_t *axes, const ivts_axes_cfg_t *a
 
     app_sleep_check_abort(&s_sleep_request, axes, axes_cfg);
     bool stopped = modem_is_stopped();
-    if (!stopped && now_ms < s_modem_stop_deadline_at_ms)
+    if (!stopped && now_ms < s_modem_stop_deadline_at_ms && !app_device_maintenance_active())
     {
         return true;
     }

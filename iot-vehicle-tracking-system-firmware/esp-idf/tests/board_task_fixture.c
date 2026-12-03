@@ -39,6 +39,9 @@ static bool s_check_busy_sleep, s_check_delivery_sleep, s_preempt_notification;
 static bool s_is_paused;
 static board_wake_t s_expected_sleep_wake = BOARD_WAKE_TIMER;
 static uint16_t s_power_sample_ms = 500u;
+static bool s_button_enabled;
+static unsigned s_button_polls;
+static uint64_t s_last_button_at_ms;
 
 typedef enum
 {
@@ -233,6 +236,16 @@ esp_err_t board_power_arm_imu_level_wake(void)
     return ESP_OK;
 }
 void board_power_restore_imu_edge_irq(void) { s_edge_restores++; }
+void board_setup_button_poll(uint64_t now_ms)
+{
+    assert(s_button_enabled && now_ms - s_last_button_at_ms == 20u);
+    s_last_button_at_ms = now_ms;
+    s_button_polls++;
+}
+bool board_setup_button_pending(void) { return false; }
+esp_err_t board_setup_button_arm_wake(void) { return ESP_OK; }
+void board_setup_button_restore(void) {}
+void board_setup_button_note_wake(void) {}
 esp_err_t esp_light_sleep_start(void)
 {
     assert(!s_pin_high);
@@ -327,8 +340,11 @@ static void run_board(const timed_action_t *actions, size_t count, uint64_t end_
     s_actions = actions;
     s_action_count = count;
     s_end_at_ms = end_at_ms;
-    const board_cfg_t cfg = {
-        .sink = {.fn = on_event}, .power_sample_ms = s_power_sample_ms, .task_stack = 2048, .task_prio = 1};
+    const board_cfg_t cfg = {.setup_button_enabled = s_button_enabled,
+                             .sink = {.fn = on_event},
+                             .power_sample_ms = s_power_sample_ms,
+                             .task_stack = 2048,
+                             .task_prio = 1};
     board_task_configure(&cfg);
     assert(board_task_start() == ESP_OK);
     if (setjmp(s_wait) == 0)
@@ -376,6 +392,14 @@ int main(int argc, const char *argv[])
         assert(!s_pin_high);
         assert(s_sleep_attempts == 1u && s_light_sleeps == 1u && s_edge_restores == 1u);
         assert(s_deep_sleeps == 0u && s_power_count == 0u);
+    }
+    else if (strcmp(argv[1], "setup_button_cadence") == 0)
+    {
+        s_button_enabled = true;
+        s_imu_ok = false;
+        s_power_sample_ms = 10000u;
+        run_board(NULL, 0, 1000u);
+        assert(s_button_polls == 50u && s_power_count == 0u && s_clear_count == 0u);
     }
     else if (strcmp(argv[1], "power_only") == 0)
     {

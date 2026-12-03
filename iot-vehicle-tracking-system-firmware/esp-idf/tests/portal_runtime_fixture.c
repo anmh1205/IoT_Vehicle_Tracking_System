@@ -318,6 +318,7 @@ static void lifecycle(void)
     app_portal_init(true);
     assert(!app_portal_busy() && !s_running);
     app_portal_request();
+    assert(s_maintenance);
     tick(IVTS_IGN_UNKNOWN);
     tick(IVTS_IGN_ON);
     assert(s_starts == 0u);
@@ -337,6 +338,21 @@ static void lifecycle(void)
     assert(s_starts == 1u && app_portal_busy());
     tick(IVTS_IGN_ON);
     assert(s_stops == 1u && !app_portal_busy() && !s_maintenance);
+}
+
+static void repeated_activation(void)
+{
+    open_portal();
+    for (unsigned index = 0; index < 10u; index++)
+    {
+        app_portal_request();
+        tick(IVTS_IGN_OFF);
+    }
+    assert(s_starts == 1u);
+    tick(IVTS_IGN_ON);
+    assert(s_stops == 1u && !app_portal_busy());
+    tick(IVTS_IGN_OFF);
+    assert(s_starts == 1u);
 }
 
 static void redaction(void)
@@ -658,7 +674,11 @@ int main(int argc, char **argv)
     assert(argc == 2);
     setup();
     const char *name = argv[1];
-    if (strcmp(name, "cancel_backoff") == 0)
+    if (strcmp(name, "repeated_activation") == 0)
+    {
+        repeated_activation();
+    }
+    else if (strcmp(name, "cancel_backoff") == 0)
     {
         cancel_retry_backoff();
     }

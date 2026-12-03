@@ -20,6 +20,7 @@ typedef struct
     uint16_t power_sample_ms; /**< ADC sampling period in ms. App range is 100–10000 ms. */
     uint8_t imu_threshold; /**< THRS1_1 register value at ±2 g. App configuration allows 1–255. */
     bool imu_enabled; /**< Set true to probe and initialize the IMU. */
+    bool setup_button_enabled; /**< Sample BOOT/GPIO0 and arm setup wake when the portal is enabled. */
     uint8_t task_prio; /**< FreeRTOS priority for the board task. */
     uint32_t task_stack; /**< Board task stack size in bytes. */
 } board_cfg_t;
@@ -56,3 +57,5 @@ bool board_imu_ok(void);
  * @note Context: Task context after startup. Non-blocking.
  */
 bool board_rtc_ok(void);
+/** @brief Consume one debounced setup-button request. App task only; non-blocking. */
+bool board_setup_button_take_request(void);

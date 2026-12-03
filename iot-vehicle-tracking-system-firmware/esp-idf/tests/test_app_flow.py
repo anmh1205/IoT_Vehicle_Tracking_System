@@ -68,6 +68,8 @@ def executable():
     "sleep_blocked_by_restart",
     "sleep_radio_timeout",
     "sleep_radio_motion",
+    "setup_before_sleep",
+    "setup_during_radio_stop",
     "sleep_dispatch_sequence",
     "usb_sleep_late_connection",
     "fake_sleep_ignition",

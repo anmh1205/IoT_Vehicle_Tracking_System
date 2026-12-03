@@ -10,7 +10,7 @@
 void app_portal_init(bool cold_boot);
 /** Service a bounded local mailbox and maintenance deadlines from the app task. */
 void app_portal_tick(uint64_t now_ms, ivts_ignition_t ignition);
-/** Queue a local USB service request; consumed only in a safe maintenance window. */
+/** Queue a BOOT-button/USB service request; consumed only in a safe maintenance window. */
 void app_portal_request(void);
 /** True while maintenance/trial/restart owns runtime and configuration. */
 bool app_portal_busy(void);

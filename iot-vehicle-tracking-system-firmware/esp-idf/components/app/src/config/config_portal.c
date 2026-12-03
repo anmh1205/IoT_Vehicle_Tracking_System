@@ -81,10 +81,11 @@ static void random_id(char text[33])
 
 void app_portal_request(void)
 {
-    if (s_ready)
+    if (s_ready && !s_requested && !config_portal_is_running() && !s_reboot)
     {
         s_requested = true;
         s_request_deadline = app_now() + PORTAL_IDLE_MS;
+        app_device_set_maintenance_active(true);
     }
 }
 

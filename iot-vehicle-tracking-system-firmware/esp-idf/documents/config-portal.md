@@ -36,23 +36,39 @@ device's private handover file. No common password or open-AP fallback exists.
 
 ## Open and use the portal
 
-On a cold boot with incomplete device configuration, the app requests a five
-minute setup window. A deep-sleep wake does not reopen setup. On a configured
-device, connect a USB host and send this line on the configured console:
+Press **BOOT (GPIO0)** once after the firmware has started. The button is active
+low with a pull-up, sampled every 20 ms with 30 ms debounce. Holding it produces
+one request; a debounced release rearms it. USB is not required. BOOT/GPIO0 also
+wakes explicit light/deep sleep and preserves the request if released before the
+app resumes. It has a separate wake classification and does not synthesize motion.
+Do not hold BOOT across power-on/reset: GPIO0 is also the ESP32-S3 download strap.
+
+The request waits for known ignition OFF, no active/pending-verification OTA and
+no scheduled restart or blocking command. The app stops OBD before opening the
+AP. A request expires after five minutes if no safe window is available. Repeated
+presses while requested/open do not queue another opening or extend the window.
+
+On a cold boot with incomplete device configuration, the app also requests setup.
+A timer or motion deep-sleep wake does not reopen it. As an alternative service
+entry, connect a USB host and send this line on the configured console:
 
 ```text
 portal start
 ```
 
-The request waits for known ignition OFF, no active/pending-verification OTA and
-no scheduled restart or blocking command. The app stops OBD before opening the
-AP. A USB power-only cable is not a service console. The console input path must
-be verified on the actual board/console configuration.
+A USB power-only cable is not a service console. The console input path must be
+verified on the actual board/console configuration.
 
-Connect to the setup Wi-Fi, open `http://192.168.4.1/`, and authenticate with the
-setup secret. The page, scripts and styles are embedded in the firmware and work
-without Internet. A captive-network pop-up is a convenience; the direct URL is
-always the supported fallback. The browser keeps its session token in memory.
+Connect the phone or PC to `IVTS-Setup-xxxxxx` using its device-specific Wi-Fi
+password. DHCP advertises `192.168.4.1` as gateway and DNS; the local responder
+resolves DNS A queries to the ESP32. HTTP connectivity probes, including Android
+`/generate_204`, Apple `/hotspot-detect.html` and Windows `/connecttest.txt`, receive
+a redirect with a nonempty HTML body to `http://192.168.4.1/`. Tap the operating
+system's sign-in/configure-network notification to open the configuration page,
+then authenticate with the separate setup secret. All page assets are embedded.
+Notification display and wording depend on the OS and its detection settings;
+if none appears, open that HTTP URL directly. HTTPS interception is not supported.
+The browser keeps its session token in memory.
 
 The portal shows firmware, supplies, ignition/motion, GNSS, OBD, SD backlog and
 heap diagnostics. It accepts device ID/token, APN, broker/port/credentials, OBD
@@ -114,10 +130,22 @@ one-time transition into driving.
 
 Run `python -m pytest tests -q` for host regressions, including configuration
 patches, transaction failure injection, app maintenance, transport input and
-factory record generation. Build with the feature enabled and disabled and
+factory record generation, GPIO0 debounce/sleep wake, DHCP advertisement and OS
+probe responses. Build with the feature enabled and disabled and
 check partition fit. Use sanitizer-enabled host tests in a supported environment.
 
-Before enabling the feature on fleet devices, bench checks must demonstrate USB
-activation, Android/iPhone access, repeated start/stop, OBD and sleep recovery,
+Before enabling the feature on fleet devices, bench checks must demonstrate BOOT
+activation while awake and from light/deep sleep, USB activation, Android/iPhone/
+Windows notifications and page access, repeated start/stop, OBD and sleep recovery,
 current consumption, and real power cuts during each persistence phase. Mock UI
 and host failure-injection tests do not establish those physical results.
+
+## Implementation references
+
+The button-to-AP flow and OS probe handling were compared with
+[MEHT-IVM26-ESP32S3 at ef638dae](https://github.com/ME-HIGH-TECH-SOLUTIONS/MEHT-IVM26-ESP32S3/tree/ef638dae7dcc67c742a3026ee3069303a38a0d8a/main/config_portal).
+IVTS retains its own app-owned maintenance and configuration lifecycle.
+The [ESP-IDF captive portal example](https://github.com/espressif/esp-idf/tree/v5.5.3/examples/protocols/http_server/captive_portal)
+documents DNS/HTTP detection and the nonempty redirect response for Apple clients;
+the [ESP32-S3 sleep API](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32s3/api-reference/system/sleep_modes.html)
+defines independent EXT0 wake and restoring RTC pads to digital GPIO after wake.

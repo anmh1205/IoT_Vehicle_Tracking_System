@@ -8,6 +8,8 @@
  */
 #include "config_portal/config_portal.h"
 #include "portal_dns.h"
+#include "portal_http.h"
+#include "portal_network.h"
 #include "portal_security.h"
 #include <stdatomic.h>
 #include <errno.h>
@@ -464,16 +466,9 @@ static esp_err_t api_handler(httpd_req_t *request)
 
 static esp_err_t landing_handler(httpd_req_t *request)
 {
-    if (!trusted_origin(request, false) || strcmp(request->uri, "/") != 0)
-    {
-        response_headers(request);
-        httpd_resp_set_status(request, "303 See Other");
-        httpd_resp_set_hdr(request, "Location", "http://192.168.4.1/");
-        return httpd_resp_send(request, "Open the device setup page at http://192.168.4.1/", HTTPD_RESP_USE_STRLEN);
-    }
     response_headers(request);
-    httpd_resp_set_type(request, "text/html; charset=utf-8");
-    return httpd_resp_send(request, portal_html_start, (ssize_t)(portal_html_end - portal_html_start - 1));
+    return portal_http_landing(request, trusted_origin(request, false), portal_html_start,
+                               (size_t)(portal_html_end - portal_html_start - 1));
 }
 
 /** @brief Own the DNS socket until receiving the shutdown flag or a socket error. */
@@ -604,10 +599,14 @@ ivts_err_t config_portal_start(void)
     atomic_store(&s_stopping, false);
     wifi_init_config_t wifi_init = WIFI_INIT_CONFIG_DEFAULT();
     wifi_init.nvs_enable = 0;
-    error = esp_wifi_init(&wifi_init);
+    error = portal_network_configure(s_netif);
     if (error == ESP_OK)
     {
-        s_wifi_owned = true;
+        error = esp_wifi_init(&wifi_init);
+        s_wifi_owned = error == ESP_OK;
+    }
+    if (error == ESP_OK)
+    {
         wifi_config_t wifi = {0};
         memcpy(wifi.ap.ssid, s_ssid, strlen(s_ssid));
         memcpy(wifi.ap.password, s_password, strlen(s_password) + 1u);

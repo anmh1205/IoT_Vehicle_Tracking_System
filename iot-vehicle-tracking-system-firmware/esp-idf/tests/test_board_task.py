@@ -23,7 +23,7 @@ def executable(tmp_path_factory):
 
 
 @pytest.mark.parametrize("case", [
-    "power_only", "imu_unavailable_irq", "normal_motion", "clear_retry", "missed_edge", "missed_edge_max_adc", "skip_overdue_samples",
+    "power_only", "setup_button_cadence", "imu_unavailable_irq", "normal_motion", "clear_retry", "missed_edge", "missed_edge_max_adc", "skip_overdue_samples",
     "motion_delivery_retry", "persistent_high", "glitch_storm", "glitch_success_storm",
     "permanent_clear_failure", "cap_recovery", "failed_clear_low",
     "reviewer_sleep_gap", "backoff_pause", "backoff_pause_no_edge", "sleep_unconsumed_irq", "sleep_consuming_irq", "stuck_high_sleep_retry", "notify_low", "notify_paused",

@@ -936,6 +936,34 @@ static void usb_sleep_late_connection(void)
     assert(s_sleep_calls == 0u && fsm.state == IVTS_ST_CHECK_IGN);
 }
 
+/** @brief Setup maintenance aborts both immediate sleep and an asynchronous radio shutdown. */
+static void setup_interrupts_sleep(void)
+{
+    bool stopping = strcmp(s_case_name, "setup_during_radio_stop") == 0;
+    app_start();
+    s_modem_stopped = !stopping;
+    s_delay_modem_stop = stopping;
+    ivts_fsm_t fsm = {.state = IVTS_ST_SLEEP, .sleep_mode = IVTS_SLEEP_LIGHT};
+    ivts_axes_t axes = {.ign = IVTS_IGN_OFF};
+    ivts_axes_cfg_t axes_cfg = {0};
+    const ivts_fsm_out_t out = {.sleep_mode = IVTS_SLEEP_LIGHT, .sleep_s = 60u};
+    if (!stopping)
+    {
+        app_device_set_maintenance_active(true);
+    }
+    app_sleep_enter(&out, &fsm, &axes, &axes_cfg);
+    if (stopping)
+    {
+        assert(fsm.state == IVTS_ST_SLEEP && s_sleep_calls == 0u);
+        app_device_set_maintenance_active(true);
+        s_now_ms += 100u;
+        assert(app_sleep_poll(&fsm, &axes, &axes_cfg, s_now_ms));
+        assert(!app_sleep_poll(&fsm, &axes, &axes_cfg, s_now_ms));
+    }
+    assert(s_sleep_calls == 0u && fsm.state == IVTS_ST_CHECK_IGN);
+    assert(app_device_maintenance_active());
+}
+
 /** @brief Verify that ignition observed during shutdown aborts simulated sleep. */
 static void fake_sleep_abort_on_ignition(void)
 {
@@ -1849,6 +1877,11 @@ int main(int argc, char **argv)
 {
     assert(argc == 2 || argc == 3);
     s_case_name = argv[1];
+    if (strcmp(s_case_name, "setup_before_sleep") == 0 || strcmp(s_case_name, "setup_during_radio_stop") == 0)
+    {
+        setup_interrupts_sleep();
+        return 0;
+    }
     if (strcmp(s_case_name, "imu_interrupt_capture") == 0)
     {
         imu_interrupt_capture();

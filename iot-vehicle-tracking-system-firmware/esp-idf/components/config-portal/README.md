@@ -28,10 +28,13 @@ The app must retry/report a stop failure rather than assuming the radios stopped
 
 ## Browser flow and API
 
-Connect to the setup SSID and open `http://192.168.4.1/`. DNS A questions resolve
-to that address; captive requests are redirected there. The manual URL remains
-available when a phone does not show a captive login window. HTML/CSS/JavaScript
-are embedded in the app image; no Internet resources are loaded.
+The app's BOOT/GPIO0 request opens the setup SSID after maintenance admission.
+DHCP advertises `192.168.4.1` as gateway and DNS. DNS A questions, including those
+with EDNS0, resolve to that address. Captive HTTP probes receive a 303 redirect
+with a nonempty HTML link to that canonical origin. Connect to the SSID and tap
+the phone/PC's network sign-in notification. The manual URL remains available
+when the OS does not show a captive login window. HTML/CSS/JavaScript are embedded
+in the app image; no Internet resources are loaded.
 
 `POST /api/session` accepts `{"setup_secret":"..."}` and returns a random 64-hex
 bearer token. Subsequent API calls send `Authorization: Bearer <token>`. The

@@ -58,6 +58,9 @@ bool app_wiring_init_board(ivts_sink_t sink)
         .power_sample_ms = CONFIG_IVTS_POWER_SAMPLE_MS,
         .imu_threshold = CONFIG_IVTS_IMU_THRESHOLD,
         .imu_enabled = true,
+#if CONFIG_IVTS_PORTAL_ENABLE
+        .setup_button_enabled = true,
+#endif
         .task_prio = APP_TASKS[APP_TASK_BOARD].priority,
         .task_stack = APP_TASKS[APP_TASK_BOARD].stack_bytes,
     };

@@ -17,7 +17,7 @@
 #include "platform/log.h"
 #include "sdkconfig.h"
 #include "session/motion_alarm.h"
-#include "board/board_power.h"
+#include "board/board.h"
 #include "command/command.h"
 #include "device/device.h"
 #include "fw/fw_update.h"
@@ -344,6 +344,12 @@ static void app_task_run(void *arg)
         }
         next_tick_at_ms = now + APP_TICK_MS - (now - next_tick_at_ms) % APP_TICK_MS;
 
+#if CONFIG_IVTS_PORTAL_ENABLE
+        if (board_setup_button_take_request())
+        {
+            app_portal_request();
+        }
+#endif
         /* During modem shutdown keep ACK recovery active while ordinary FSM effects are paused. */
         if (app_sleep_poll(&s_fsm, &s_axes, &s_axes_cfg, now))
         {

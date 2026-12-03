@@ -14,6 +14,7 @@
 #pragma once
 
 /* Existing PCB map; the GPIO33–37 conflict requires a hardware revision. */
+#define BOARD_PIN_SETUP_BUTTON 0 /**< BOOT button, active low. Press after firmware startup. */
 #define BOARD_PIN_I2C_SDA 2 /**< I2C data GPIO shared by the RTC and IMU. */
 #define BOARD_PIN_I2C_SCL 1 /**< I2C clock GPIO shared by the RTC and IMU. */
 #define BOARD_PIN_IMU_INT1 36 /**< LIS3DSH latched INT1, bare-chip pin 41; light-sleep wake. R8 conflict. */

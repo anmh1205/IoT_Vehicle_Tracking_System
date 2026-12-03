@@ -32,7 +32,7 @@ def portal_executable():
     "timeout", "no_adapter", "init_failure", "ambiguous_stage", "commit_recovery",
     "close", "idle", "first_backlog", "identified_backlog",
     "ambiguous_confirm", "ambiguous_cancel", "identity_trial_backlog",
-    "cancel_backoff", "identity_storage_unknown", "identity_timeout",
+    "cancel_backoff", "identity_storage_unknown", "identity_timeout", "repeated_activation",
 ])
 def test_portal_runtime(portal_executable, case):
     subprocess.run([portal_executable, case], check=True, timeout=5)
