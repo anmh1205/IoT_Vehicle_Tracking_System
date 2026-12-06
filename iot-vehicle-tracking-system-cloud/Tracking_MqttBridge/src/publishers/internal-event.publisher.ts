@@ -1,4 +1,4 @@
-import { getClient } from '../mqtt/client';
+import { getPublisherClient } from '../mqtt/client';
 import { INTERNAL_TOPICS, INTERNAL_QOS } from '../constants/topics';
 import { logger } from '../infrastructure/logger';
 import { generateCorrelationId } from '../utils/correlation.util';
@@ -37,7 +37,7 @@ export const publishInternalEventDurable = (
   const topic = TOPIC_MAP[eventType];
   const qosKey = `device/${eventType}`;
   const qos = INTERNAL_QOS[qosKey] ?? 0;
-  const client = getClient();
+  const client = getPublisherClient();
 
   if (!client) {
     return Promise.reject(new Error(`MQTT client unavailable for internal ${eventType} event`));
