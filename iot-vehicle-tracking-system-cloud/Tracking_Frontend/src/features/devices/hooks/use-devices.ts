@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { deviceServices } from '@/lib/api/devices';
 import type { DeviceFilters } from '@/lib/api/devices';
 import type { Device } from '@/features/devices/types';
+import { toNullableCoordinate } from '@/features/devices/lib/device-normalizers';
 import { useInfiniteListQuery } from '@/hooks/use-infinite-list-query';
 
 interface DeviceListResult {
@@ -41,8 +42,8 @@ const toDevice = (raw: any): Device => ({
   customerName: raw?.customerName ?? null,
   vehicleId: raw?.vehicleId ?? null,
   lastSeenAt: raw?.lastSeenAt ?? null,
-  latitude: raw?.latitude !== undefined ? Number(raw.latitude) : null,
-  longitude: raw?.longitude !== undefined ? Number(raw.longitude) : null,
+  latitude: toNullableCoordinate(raw?.latitude),
+  longitude: toNullableCoordinate(raw?.longitude),
   totalRuntimeSeconds: Number(raw?.totalRuntimeSeconds ?? 0),
   requestInterval: Number(raw?.requestInterval ?? 60),
   imuAccelDeltaThresholdMps2: Number(
