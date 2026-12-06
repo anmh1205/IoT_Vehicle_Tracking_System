@@ -26,41 +26,13 @@ serves device identity and operating settings directly from the tracker and
 saves them in NVS. It requires unique setup credentials and is disabled by
 default until the documented hardware acceptance checks have passed.
 
-## Known hardware issue
+## Board and IMU
 
-The current bare ESP32-S3R8 PCB routes CTS/PWRKEY/RESET/INT1/INT2 to GPIO33–37,
-which are occupied by in-package octal PSRAM even with PSRAM disabled. Repeated
-LIS3DSH axis polling correlated with crashes in the lead's hardware A/B tests;
-the electrical mechanism has not been measured. The interim firmware removes
-periodic IMU reads and leaves unused GPIO33/35/37 as inputs with no pulls or
-interrupts. INT1 motion events and light-sleep wake remain enabled. Each successful
-OUTS1 clear has one axis read. Service uses a completion-based 250–5000 ms
-backoff: success with INT1 low resets to 250 ms; failure or INT1 still high doubles
-the interval, capped at 5000 ms. Retries never stop, and entering the cap/recovering
-logs once per transition. There is no attempt budget, permanent suppression or
-retained low/edge evidence. Notifications request service even with INT1 low;
-sleep resume preserves deadlines and does not invent motion. Motion delivery
-retries remain independent at 50 ms, and ADC sampling keeps its own cadence.
-An independent GPIO check discovers missed edges within 5000 ms even with the
-maximum 10000 ms ADC period, subject to worker scheduling and preceding event delivery.
-A glitch storm whose clears always succeed and end low stays bounded at four
-services per second; failed/still-high service decays to one per five seconds.
-The backoff adds at most five seconds to recovery once the bus works, subject to
-worker scheduling, I2C latency and acceptance of the preceding event.
+The board uses an ESP32-S3 QFN56 without in-package flash or PSRAM and an external W25Q128 flash. The firmware defaults contain no SPIRAM configuration. The LIS3DSH runs at 25 Hz; the board task owns axis reads and maintains the maximum acceleration delta between consecutive RAW records. INT1 still supplies the motion flag and light-sleep wake. GPIO36 is not RTC-capable, so deep sleep wakes by timer.
 
-Sleep refuses pending/unserviced motion or armed INT1 high. Level wake covers
-assertions while the edge ISR is disabled, and abort/wake resumes service without
-resetting backoff. A permanently high INT1 continues to abort armed sleep; the app
-retries later under the existing policy. Capped I2C does not guarantee low total
-board current while this fault prevents sleep; hardware power measurements remain
-necessary. Continuous IMU delta telemetry is unavailable;
-`imu_accel_delta_mps2` reports only the last interrupt's observed delta, or zero.
+The modem RESET output on GPIO35 drives inverting NPN Q4, so firmware holds it low (inactive). Repeated link failures already invoke the guarded PWRKEY shutdown/start recovery path, so RESET is not pulsed. UART hardware flow control is disabled. The reviewed legacy netlist contains no CTS net; the associated hardware `proj.txt` shows GPIO21 as MCU-DTR and GPIO33 as unconnected. GPIO21 is not used by firmware. See [board details](components/board/README.md), [RAW field semantics](components/ivts-core/README.md#imu-raw-field-semantics), and the [repository pin map](../../docs/pinmap.md).
 
-The PCB must move all five signals to free GPIOs, or use a compatible ESP32-S3
-without PSRAM or an R2-class quad-PSRAM part. Tie LIS3DSH SDO/SA0 to a fixed level
-and correct the schematic sheet name `LIS3DH.pdf`, which actually shows LIS3DSH.
-See the [board issue, evidence, pad defaults and access inventory](components/board/README.md#known-hardware-issue)
-and the [RAW field semantics](components/ivts-core/README.md#imu-raw-field-semantics).
+History: board v1 used ESP32-S3R8 with octal PSRAM. Firmware once mitigated a suspected GPIO33-37 conflict by suppressing periodic IMU reads; that workaround no longer applies to the current no-PSRAM board. The legacy netlist export may predate hardware revision 1.2.
 
 USB host detection uses ESP-IDF 6.1's `usb_serial_jtag_is_connected()` startup
 monitor and needs no USB Serial/JTAG driver installation. The board holds positive

@@ -245,12 +245,17 @@ void platform_delay_ms(uint32_t ms)
 esp_err_t gpio_config(const gpio_config_t *config)
 {
     assert(config->mode == GPIO_MODE_OUTPUT);
-    assert(config->pin_bit_mask == (UINT64_C(1) << 34)); /* RESET on GPIO35 must never be configured as output. */
+    assert(config->pin_bit_mask == ((UINT64_C(1) << 34) | (UINT64_C(1) << 35)));
     return ESP_OK;
 }
 
 esp_err_t gpio_set_level(int pin, int level)
 {
+    if (pin == 35)
+    {
+        assert(level == 0); /* Inverted RESET stays inactive; existing recovery uses PWRKEY power cycling. */
+        return ESP_OK;
+    }
     assert(pin == 34 && (level == 0 || level == 1));
     if (level == 0)
     {
@@ -387,6 +392,7 @@ static void init_modem(void)
     const modem_cfg_t cfg = {.sink = {.fn = sink},
                              .pin_pwrkey = 34,
                              .pin_reset = 35,
+                             .reset_inverted = true,
                              .client_id = "fixture",
                              .command_subscribe_enabled = true,
                              .gnss_period_s = 2u,

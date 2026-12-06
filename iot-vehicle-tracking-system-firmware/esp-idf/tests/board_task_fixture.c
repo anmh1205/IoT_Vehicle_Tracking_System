@@ -24,7 +24,8 @@ static unsigned s_wait_count;
 static bool s_pin_high, s_keep_high;
 static bool s_imu_ok = true;
 static unsigned s_clear_failures;
-static uint32_t s_adc_delay_ms, s_axis_delay_ms;
+static bool s_test_peak_samples;
+static uint32_t s_adc_delay_ms, s_clear_delay_ms;
 static uint64_t s_clears_at_ms[256], s_clear_done_at_ms[256], s_motion_at_ms[256], s_power_at_ms[128];
 static size_t s_clear_count, s_axis_count, s_motion_count, s_power_count;
 static unsigned s_emit_failures, s_emit_attempts;
@@ -275,6 +276,8 @@ esp_err_t lis3dsh_clear_interrupt(uint8_t *outs)
 {
     assert(!s_is_paused && s_clear_count < sizeof s_clears_at_ms / sizeof s_clears_at_ms[0]);
     s_clears_at_ms[s_clear_count] = s_now_at_ms;
+    s_now_at_ms += s_clear_delay_ms;
+    s_clear_delay_ms = 0;
     s_clear_done_at_ms[s_clear_count++] = s_now_at_ms;
     if (s_clear_failures > 0u)
     {
@@ -285,13 +288,14 @@ esp_err_t lis3dsh_clear_interrupt(uint8_t *outs)
     s_pin_high = s_keep_high;
     return ESP_OK;
 }
-uint32_t lis3dsh_sample_delta(uint64_t now_at_ms)
+uint32_t lis3dsh_sample_delta(void)
 {
-    assert(s_clear_count > 0u && s_clears_at_ms[s_clear_count - 1u] == now_at_ms);
     s_axis_count++;
-    s_now_at_ms += s_axis_delay_ms;
-    s_axis_delay_ms = 0;
-    s_clear_done_at_ms[s_clear_count - 1u] = s_now_at_ms;
+    if (s_test_peak_samples)
+    {
+        static const uint32_t deltas[] = {0u, 100u, 300u, 200u, 500u};
+        return deltas[s_axis_count - 1u < sizeof deltas / sizeof deltas[0] ? s_axis_count - 1u : 0u];
+    }
     return 100u;
 }
 ivts_err_t board_power_read(uint16_t *vehicle_mv, uint16_t *device_mv)
@@ -308,8 +312,7 @@ static ivts_err_t on_event(void *ctx, const ivts_event_t *event)
     (void)ctx;
     if (event->type == IVTS_EV_MOTION_IRQ)
     {
-        assert(event->u.motion_irq.pin_level <= 1u && event->u.motion_irq.imu_delta_mmps2 == 100u);
-        assert(s_axis_count == s_motion_count + 1u && s_emit_attempts < 256u);
+        assert(event->u.motion_irq.pin_level <= 1u && s_emit_attempts < 256u);
         s_emit_at_ms[s_emit_attempts++] = s_now_at_ms;
         if (s_check_busy_sleep)
         {
@@ -327,7 +330,7 @@ static ivts_err_t on_event(void *ctx, const ivts_event_t *event)
     }
     else
     {
-        assert(event->type == IVTS_EV_POWER_SAMPLE && event->u.power.imu_delta_mmps2 == 0u);
+        assert(event->type == IVTS_EV_POWER_SAMPLE);
         assert(s_power_count < 128u);
         s_power_at_ms[s_power_count++] = event->ts_ms;
     }
@@ -350,7 +353,6 @@ static void run_board(const timed_action_t *actions, size_t count, uint64_t end_
     {
         s_task(NULL);
     }
-    assert(s_axis_count == s_motion_count);
     for (size_t i = 1; i < s_clear_count; i++)
     {
         assert(s_clears_at_ms[i] - s_clear_done_at_ms[i - 1u] >= 250u);
@@ -374,7 +376,15 @@ static void assert_backoff(void)
 int main(int argc, const char *argv[])
 {
     assert(argc == 2 || argc == 3);
-    if (argc == 3)
+    if (strcmp(argv[1], "imu_peak_sampling") == 0)
+    {
+        s_test_peak_samples = true;
+        run_board(NULL, 0u, 200u);
+        assert(s_axis_count == 5u);
+        assert(board_imu_delta_take() == 500u);
+        assert(board_imu_delta_take() == 0u);
+    }
+    else if (argc == 3)
     {
         /* exec starts a second boot with fresh worker ownership, pending bits, sequence and backoff.
          * Model INT1 asserting before the new task handle is published: its notification is lost. */
@@ -403,7 +413,7 @@ int main(int argc, const char *argv[])
     else if (strcmp(argv[1], "power_only") == 0)
     {
         run_board(NULL, 0, 1500);
-        assert(s_power_count == 3u && s_clear_count == 0u && s_axis_count == 0u);
+        assert(s_power_count == 3u && s_clear_count == 0u && s_axis_count == 37u);
     }
     else if (strcmp(argv[1], "imu_unavailable_irq") == 0)
     {
@@ -595,7 +605,7 @@ int main(int argc, const char *argv[])
     {
         static const timed_action_t actions[] = {{100, IRQ}, {200, SLEEP}, {250, RECOVER}};
         s_keep_high = true;
-        s_axis_delay_ms = 75;
+        s_clear_delay_ms = 75u;
         s_expected_sleep_wake = BOARD_WAKE_IMU;
         RUN(actions, 1000);
         assert(s_clear_count == 2u && s_clears_at_ms[1] == 675u && s_motion_count == 2u);

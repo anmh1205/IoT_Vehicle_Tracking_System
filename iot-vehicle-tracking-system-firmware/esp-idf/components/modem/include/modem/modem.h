@@ -34,8 +34,9 @@ typedef struct
     int uart_num; /**< ESP32-S3 UART number wired to the SIM7600. */
     int pin_tx, pin_rx; /**< ESP32-S3 UART transmit and receive GPIO numbers, respectively. */
     int pin_pwrkey; /**< GPIO wired to the module's PWRKEY control. */
-    int pin_reset; /**< GPIO wired to RESET. The driver leaves it unused. */
+    int pin_reset; /**< GPIO wired to the module's active-low RESET control; always held inactive. */
     bool pwrkey_inverted; /**< True if the PCB inverts PWRKEY, so a high GPIO level asserts the signal. */
+    bool reset_inverted; /**< True if the PCB inverts RESET, so a high GPIO level asserts the signal. */
     uint32_t baud; /**< UART baud rate in bits per second. */
     char apn[64]; /**< NUL-terminated cellular carrier APN. */
     char mqtt_host[64]; /**< NUL-terminated MQTT broker host. */

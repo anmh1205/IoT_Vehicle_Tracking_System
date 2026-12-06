@@ -20,7 +20,7 @@ class CloudContract(unittest.TestCase):
             output = subprocess.check_output([executable], text=True)
         cls.payloads = [json.loads(line) for line in output.splitlines()]
 
-    def test_live_replay_and_legacy_samples(self):
+    def test_live_replay_preserves_captured_imu_interval_peak(self):
         live, replay, legacy = self.payloads[:3]
         for payload in (live, replay, legacy):
             self.assertEqual(uuid.UUID(payload["metadata"]["message_id"]).version, 8)
@@ -32,7 +32,7 @@ class CloudContract(unittest.TestCase):
         self.assertEqual(live["data"]["latitude"], 0)
         self.assertEqual(live["data"]["speed"], 36)
         self.assertEqual(live["data"]["vehicle_battery"], 13.52)
-        self.assertEqual(live["data"]["imu_accel_delta_mps2"], 3.25)
+        self.assertEqual(live["data"]["imu_accel_delta_mps2"], 3.25)  # captured 25 Hz interval peak
         self.assertEqual(legacy["data"]["imu_accel_delta_mps2"], 0)
         self.assertEqual(live["diagnostics"]["signals"]["rpm"], 0)
         for payload in (live, replay):

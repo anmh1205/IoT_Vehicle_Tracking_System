@@ -22,6 +22,7 @@ static board_cfg_t s_cfg; /**< Startup writes once. The board task reads the cop
 #define IMU_SERVICE_MIN_MS 250u /**< Minimum quiet time after any latch I2C service attempt. */
 #define IMU_SERVICE_MAX_MS 5000u /**< Maximum retry and GPIO discovery interval, with no terminal failure state. */
 #define IMU_DELIVERY_RETRY_MS 50u /**< Retry captured motion delivery without accessing I2C. */
+#define IMU_SAMPLE_PERIOD_MS 40u /**< LIS3DSH configured output rate is 25 Hz. */
 #define IMU_NOTIFY_IRQ (1u << 0) /**< An ISR notification requests service even if INT1 is already low. */
 #define IMU_NOTIFY_RESUME (1u << 1) /**< Wake the worker after a sleep pause without inventing an IRQ. */
 
@@ -42,6 +43,19 @@ enum
 static atomic_uint s_imu_state; /**< Atomic ownership phase shared by board latch service and app sleep entry. */
 static atomic_bool s_imu_service_pending; /**< Retain unserviced IRQs/failures, including while sleep owns the pause. */
 static uint32_t s_motion_seq; /**< Board-task counter identifying consumed IMU latches. */
+static atomic_uint s_imu_delta_peak_mmps2; /**< Peak sample delta since the app built its previous RAW record. */
+
+uint32_t board_imu_delta_take(void) { return atomic_exchange(&s_imu_delta_peak_mmps2, 0u); }
+
+/** @brief Sample axes on the board task and atomically retain the largest delta until RAW capture. */
+static void board_task_sample_imu(void)
+{
+    uint32_t delta = lis3dsh_sample_delta();
+    unsigned peak = atomic_load(&s_imu_delta_peak_mmps2);
+    while (delta > peak && !atomic_compare_exchange_weak(&s_imu_delta_peak_mmps2, &peak, delta))
+    {
+    }
+}
 
 void IRAM_ATTR board_task_notify_imu_from_isr(void)
 {
@@ -100,10 +114,7 @@ static esp_err_t board_task_handle_imu_irq(uint64_t now_at_ms, ivts_event_t *eve
     *event = (ivts_event_t){.type = IVTS_EV_MOTION_IRQ, .ts_ms = now_at_ms};
     event->u.motion_irq.seq = ++s_motion_seq;
     event->u.motion_irq.pin_level = (uint8_t)lis3dsh_interrupt_level();
-    /* One axis read per successful clear; the GPIO need not represent a distinct latch. */
-    event->u.motion_irq.imu_delta_mmps2 = lis3dsh_sample_delta(now_at_ms);
-    IVTS_LOGD(BOARD_TAG, "imu irq outs1=0x%02x pin=%u delta=%lummps2", outs, event->u.motion_irq.pin_level,
-              (unsigned long)event->u.motion_irq.imu_delta_mmps2);
+    IVTS_LOGD(BOARD_TAG, "imu irq outs1=0x%02x pin=%u", outs, event->u.motion_irq.pin_level);
     return ESP_OK;
 }
 
@@ -171,7 +182,6 @@ static void board_task_sample_power(uint64_t now_at_ms)
     ivts_event_t event = {.type = IVTS_EV_POWER_SAMPLE, .ts_ms = now_at_ms};
     event.u.power.vehicle_mv = vehicle_mv;
     event.u.power.device_mv = device_mv;
-    event.u.power.imu_delta_mmps2 = 0; /* Periodic IMU I2C reads are disabled on the current R8 PCB. */
     IVTS_LOGD(BOARD_TAG, "adc sample vehicle=%umV device=%umV", vehicle_mv, device_mv);
     (void)ivts_sink_emit(&s_cfg.sink, &event); /* Best effort. The next power sample supersedes a drop. */
 }
@@ -186,6 +196,7 @@ static void board_task_run(void *arg)
     (void)arg;
     const uint32_t sample_period_ms = s_cfg.power_sample_ms;
     uint64_t next_sample_at_ms = board_uptime_ms() + sample_period_ms;
+    uint64_t next_imu_sample_at_ms = board_uptime_ms() + IMU_SAMPLE_PERIOD_MS;
     uint64_t next_gpio_check_at_ms = board_uptime_ms() + IMU_SERVICE_MAX_MS;
     uint64_t next_button_at_ms = board_uptime_ms() + BOARD_BUTTON_POLL_MS;
     board_imu_latch_t latch = {.interval_ms = IMU_SERVICE_MIN_MS};
@@ -196,6 +207,10 @@ static void board_task_run(void *arg)
     {
         uint64_t now_at_ms = board_uptime_ms();
         uint64_t wake_at_ms = next_sample_at_ms;
+        if (board_imu_ok() && atomic_load(&s_imu_state) != IMU_PAUSED && next_imu_sample_at_ms < wake_at_ms)
+        {
+            wake_at_ms = next_imu_sample_at_ms;
+        }
         if (s_cfg.setup_button_enabled && next_button_at_ms < wake_at_ms)
         {
             wake_at_ms = next_button_at_ms;
@@ -234,21 +249,34 @@ static void board_task_run(void *arg)
         }
 
         bool is_delivery_due = is_motion_pending && now_at_ms >= delivery_retry_at_ms;
+        bool is_imu_sample_due = board_imu_ok() && now_at_ms >= next_imu_sample_at_ms;
         bool is_latch_check_due =
             !is_motion_pending &&
             (notifications > 0u || now_at_ms >= next_sample_at_ms || now_at_ms >= next_gpio_check_at_ms ||
              (atomic_load(&s_imu_service_pending) && now_at_ms >= latch.next_service_at_ms));
         unsigned expected = IMU_IDLE;
-        if (board_imu_ok() && (is_delivery_due || is_latch_check_due) &&
+        if (board_imu_ok() && (is_imu_sample_due || is_delivery_due || is_latch_check_due) &&
             atomic_compare_exchange_strong(&s_imu_state, &expected, IMU_SERVICING))
         {
-            if (!is_motion_pending)
+            bool is_motion_captured = false;
+            if (is_imu_sample_due)
+            {
+                board_task_sample_imu();
+                next_imu_sample_at_ms += IMU_SAMPLE_PERIOD_MS;
+                now_at_ms = board_uptime_ms();
+                if (next_imu_sample_at_ms <= now_at_ms)
+                {
+                    next_imu_sample_at_ms = now_at_ms + IMU_SAMPLE_PERIOD_MS;
+                }
+            }
+            if (!is_motion_pending && is_latch_check_due)
             {
                 is_motion_pending = board_task_service_imu(&latch, now_at_ms, &motion);
+                is_motion_captured = is_motion_pending;
                 next_gpio_check_at_ms = board_uptime_ms() + IMU_SERVICE_MAX_MS;
                 delivery_retry_at_ms = 0;
             }
-            if (is_motion_pending)
+            if (is_motion_pending && (is_delivery_due || is_motion_captured))
             {
                 /* Keep one captured event across retries. A new INT1 stays latched until delivery. */
                 is_motion_pending = ivts_sink_emit(&s_cfg.sink, &motion) != IVTS_OK;

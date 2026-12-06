@@ -25,7 +25,7 @@ esp_err_t modem_uart_open(const modem_cfg_t *c)
         .data_bits = UART_DATA_8_BITS,
         .parity = UART_PARITY_DISABLE,
         .stop_bits = UART_STOP_BITS_1,
-        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
+        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, /* No CTS net is present; GPIO21 is DTR and left unused. */
         .source_clk = UART_SCLK_XTAL, /* Keep baud timing stable across APB frequency changes. */
     };
     ESP_RETURN_ON_ERROR(uart_driver_install(c->uart_num, UART_RX_BUF, UART_TX_BUF, 0, NULL, 0), MODEM_TAG,

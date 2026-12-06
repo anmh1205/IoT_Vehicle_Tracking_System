@@ -61,15 +61,14 @@ esp_err_t lis3dsh_clear_interrupt(uint8_t *outs);
  */
 int lis3dsh_interrupt_level(void);
 /**
- * @brief Read axes once for a successful INT1 service and update the previous-vector baseline.
- * @param now_ms Monotonic sample timestamp in milliseconds.
+ * @brief Read one 25 Hz axis sample and update the previous-vector baseline.
  * @return Magnitude of the change in mm/s², or zero with no usable baseline, no IMU, a read error or filtered
  *       motion.
- * @note Context: Board task, once after a successful OUTS1 latch clear. Never call periodically or on
- *       event-delivery retries on the current R8 PCB. Waits up to 100 ms for the bus mutex, then uses a
- *       50 ms transfer timeout. The first sample and baselines older than 20 seconds produce zero.
+ * @note Context: Board sampling task at the LIS3DSH's configured 25 Hz ODR. Waits up to 100 ms for the
+ *       bus mutex, then uses a 50 ms transfer timeout. The first sample after initialization or a read error is
+ *       baseline-only.
  */
-uint32_t lis3dsh_sample_delta(uint64_t now_ms);
+uint32_t lis3dsh_sample_delta(void);
 
 /** @brief Caller-owned ADC wiring and calibration settings borrowed by startup. */
 typedef struct
