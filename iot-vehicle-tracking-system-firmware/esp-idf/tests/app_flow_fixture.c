@@ -1648,8 +1648,7 @@ static void fake_sleep(unsigned tick)
             assert(app_telemetry_view()->device_state == IVTS_DEV_SLEEPING);
             assert(app_telemetry_view()->sleep_mode == IVTS_SLEEP_FAKE && s_modem_link_enables == 1u);
             s_now_ms += 5000u;
-            post((ivts_event_t){.type = IVTS_EV_MOTION_IRQ,
-                                .u.motion_irq = {.seq = 1u, .pin_level = 0u}});
+            post((ivts_event_t){.type = IVTS_EV_MOTION_IRQ, .u.motion_irq = {.seq = 1u, .pin_level = 0u}});
             break;
         }
         if (!motion && !abort)
