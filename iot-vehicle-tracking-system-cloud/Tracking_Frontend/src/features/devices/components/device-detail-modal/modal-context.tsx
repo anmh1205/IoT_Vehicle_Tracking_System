@@ -32,6 +32,8 @@ export interface DeviceDetailModalContextValue {
   error: Error | null;
   sessions: DeviceSession[];
   sessionsLoading: boolean;
+  sessionsError: boolean;
+  onSessionsRetry: () => void;
   sessionsHasMore: boolean;
   onSessionsLoadMore: () => void;
   errorCodes: DeviceErrorCode[];
