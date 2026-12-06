@@ -5,17 +5,42 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDateTime, formatDuration, formatNumber } from '@/lib/utils/date/format';
 import { SESSION_STATUS_LABELS } from '@/features/devices/components/device-constants';
+import { EmptyState } from '@/components/common/empty-state';
 import { DeviceDetailEmptyState } from './empty-state';
 import { useDeviceDetailModal } from './modal-context';
+import { resolveSessionsTabState } from './sessions-tab-state';
 
 export const SessionsTab = ({
   embedded = false,
 }: {
   embedded?: boolean;
 }) => {
-  const { sessions, sessionsHasMore, onSessionsLoadMore, sessionsLoading } = useDeviceDetailModal();
+  const {
+    sessions,
+    sessionsHasMore,
+    onSessionsLoadMore,
+    sessionsLoading,
+    sessionsError,
+    onSessionsRetry,
+  } = useDeviceDetailModal();
 
-  if (sessions.length === 0 && !sessionsLoading) {
+  const state = resolveSessionsTabState({
+    isError: sessionsError,
+    isLoading: sessionsLoading,
+    sessionCount: sessions.length,
+  });
+
+  if (state === 'error' && sessions.length === 0) {
+    return (
+      <EmptyState
+        title="Không thể tải lịch sử phiên"
+        description="Đã xảy ra lỗi khi lấy danh sách phiên. Vui lòng thử lại."
+        action={{ label: 'Thử lại', onClick: onSessionsRetry }}
+      />
+    );
+  }
+
+  if (state === 'empty') {
     return (
       <DeviceDetailEmptyState
         title="Chưa có phiên chạy"
@@ -24,8 +49,18 @@ export const SessionsTab = ({
     );
   }
 
+  if (state === 'loading') {
+    return <div className="py-8 text-center text-sm text-muted-foreground">Đang tải danh sách phiên...</div>;
+  }
+
   const content = (
     <div className="space-y-3">
+      {state === 'error' ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+          <p>Không thể tải thêm lịch sử phiên. Vui lòng thử lại.</p>
+          <Button variant="outline" onClick={onSessionsRetry}>Thử lại</Button>
+        </div>
+      ) : null}
       {sessions.map((session) => (
         <Card key={session.id}>
           <CardHeader className="pb-2">
