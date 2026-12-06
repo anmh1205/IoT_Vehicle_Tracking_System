@@ -1273,7 +1273,7 @@ const processRawDataRecord = async (
 
   // 6. Add to batch writer (PostgreSQL)
   if (shouldMutateLiveState) {
-    addUpdate({
+    await addUpdate({
       deviceId: payload.device_id,
       status: effectiveStatus === 'offline' ? 'disconnected' : effectiveStatus,
       latitude: effectiveLatitude,
