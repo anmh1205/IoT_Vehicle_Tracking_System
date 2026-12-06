@@ -44,7 +44,9 @@ test('device QoS1 PUBACK waits for application work installed before connect', (
   assert.match(ingressSource, /pending\.get\(packet as object\)/);
   assert.match(ingressSource, /pending\.set\(/);
   assert.match(ingressSource, /packet\.qos > 0/);
-  assert.match(clientSource, /onClientCreated\?\.\(client\)/);
+  const listenerInstall = clientSource.indexOf('onClientCreated?.(created)');
+  const connectListener = clientSource.indexOf("created.on('connect'");
+  assert.ok(listenerInstall > 0 && connectListener > listenerInstall);
   const registration = indexSource.indexOf('installBridgeIngress(createdClient');
   const subscription = indexSource.indexOf('initialSubscriptions.ready = trackDeviceSubscriptions(createdClient');
   const initialReady = indexSource.indexOf('await initialSubscriptions.ready');
