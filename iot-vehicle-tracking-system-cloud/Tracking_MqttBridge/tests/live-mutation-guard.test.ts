@@ -1,7 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { shouldAcceptLiveMutation } from '../src/utils/session-runtime.util';
+import { applyTimestampTrust, shouldAcceptLiveMutation } from '../src/utils/session-runtime.util';
+import { rawDataSchema, statusSchema } from '../src/validators/payload.validator';
+
+test('timestamp trust preserves current behavior when absent and rejects explicitly untrusted live mutations', () => {
+  const fresh = shouldAcceptLiveMutation({ incomingTimestampMs: 200_000, persistedWatermarkMs: 100_000 });
+  const stale = shouldAcceptLiveMutation({ incomingTimestampMs: 10_000, persistedWatermarkMs: 100_000 });
+
+  assert.equal(applyTimestampTrust(fresh, true).accept, true);
+  assert.equal(applyTimestampTrust(fresh, undefined).accept, true);
+  assert.equal(applyTimestampTrust(stale, undefined).accept, false);
+  assert.deepEqual(applyTimestampTrust(fresh, false), {
+    accept: false,
+    reason: 'timestamp_untrusted',
+    watermarkMs: 100_000,
+  });
+});
+
+test('raw and status validators preserve trusted flags and accept older payloads without them', () => {
+  const raw = {
+    device_id: 'DEV-A',
+    auth_token: 'token',
+    timestamp: 200_000,
+    data: {},
+  };
+  const status = {
+    device_id: 'DEV-A',
+    auth_token: 'token',
+    status: 'heartbeat',
+    timestamp: 200_000,
+  };
+
+  assert.equal(rawDataSchema.parse({ ...raw, timestamp_trusted: false }).timestamp_trusted, false);
+  assert.equal(rawDataSchema.parse(raw).timestamp_trusted, undefined);
+  assert.equal(statusSchema.parse({ ...status, timestamp_trusted: true }).timestamp_trusted, true);
+  assert.equal(statusSchema.parse(status).timestamp_trusted, undefined);
+});
 
 test('accepts live mutation when no watermark exists', () => {
   const decision = shouldAcceptLiveMutation({

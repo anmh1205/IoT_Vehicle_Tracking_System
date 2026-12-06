@@ -36,7 +36,7 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
           `UPDATE devices
            SET current_status = CASE
                  WHEN (
-                 to_timestamp($6 / 1000.0) >= COALESCE(last_seen_at, '-infinity'::timestamptz)
+                 to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)
                  AND (
                    $7::bigint IS NULL
                    OR EXISTS (
@@ -50,7 +50,7 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
                END,
                ignition_state = CASE
                  WHEN (
-                 to_timestamp($6 / 1000.0) >= COALESCE(last_seen_at, '-infinity'::timestamptz)
+                 to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)
                  AND (
                    $7::bigint IS NULL
                    OR EXISTS (
@@ -64,7 +64,7 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
                END,
                motion_state = CASE
                  WHEN (
-                 to_timestamp($6 / 1000.0) >= COALESCE(last_seen_at, '-infinity'::timestamptz)
+                 to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)
                  AND (
                    $7::bigint IS NULL
                    OR EXISTS (
@@ -78,7 +78,7 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
                END,
                vehicle_state = CASE
                  WHEN (
-                 to_timestamp($6 / 1000.0) >= COALESCE(last_seen_at, '-infinity'::timestamptz)
+                 to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)
                  AND (
                    $7::bigint IS NULL
                    OR EXISTS (
@@ -92,7 +92,7 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
                END,
                device_state = CASE
                  WHEN (
-                 to_timestamp($6 / 1000.0) >= COALESCE(last_seen_at, '-infinity'::timestamptz)
+                 to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)
                  AND (
                    $7::bigint IS NULL
                    OR EXISTS (
@@ -106,7 +106,7 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
                END,
                sleep_mode = CASE
                  WHEN (
-                 to_timestamp($6 / 1000.0) >= COALESCE(last_seen_at, '-infinity'::timestamptz)
+                 to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)
                  AND (
                    $7::bigint IS NULL
                    OR EXISTS (
@@ -120,7 +120,7 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
                END,
                state_updated_at = CASE
                  WHEN (
-                 to_timestamp($6 / 1000.0) >= COALESCE(last_seen_at, '-infinity'::timestamptz)
+                 to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)
                  AND (
                    $7::bigint IS NULL
                    OR EXISTS (
@@ -145,7 +145,7 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
                END,
                last_latitude = CASE
                  WHEN (
-                 to_timestamp($6 / 1000.0) >= COALESCE(last_seen_at, '-infinity'::timestamptz)
+                 to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)
                  AND (
                    $7::bigint IS NULL
                    OR EXISTS (
@@ -159,7 +159,7 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
                END,
                last_longitude = CASE
                  WHEN (
-                 to_timestamp($6 / 1000.0) >= COALESCE(last_seen_at, '-infinity'::timestamptz)
+                 to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)
                  AND (
                    $7::bigint IS NULL
                    OR EXISTS (
@@ -173,7 +173,7 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
                END,
                last_speed = CASE
                  WHEN (
-                 to_timestamp($6 / 1000.0) >= COALESCE(last_seen_at, '-infinity'::timestamptz)
+                 to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)
                  AND (
                    $7::bigint IS NULL
                    OR EXISTS (
@@ -191,7 +191,7 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
                ),
                payload_updated_at = CASE
                  WHEN (
-                   to_timestamp($6 / 1000.0) >= COALESCE(last_seen_at, '-infinity'::timestamptz)
+                   to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)
                    AND (
                      $7::bigint IS NULL
                      OR EXISTS (
@@ -207,7 +207,8 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
                  )
                  ELSE payload_updated_at
                END
-           WHERE device_id = $1`,
+           WHERE device_id = $1
+             AND to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)`,
           [
             update.deviceId,
             update.status,

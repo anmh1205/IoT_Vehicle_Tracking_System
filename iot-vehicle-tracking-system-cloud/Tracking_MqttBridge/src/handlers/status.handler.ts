@@ -24,6 +24,7 @@ import { resolveLocalSessionKey } from '../utils/session-identity.util';
 import { normalizeRuntimeState } from '../types/device-state.types';
 import {
   canUseRunningStatusForSession,
+  applyTimestampTrust,
   hasAuthoritativeSessionIdentity,
   normalizeStatusForSessionRuntime,
   shouldAcceptLiveMutation,
@@ -129,7 +130,7 @@ export const handleStatus = async (
     payload.metadata?.sent_at,
   );
   const persistedWatermarkMs = parseIsoTimestampMs(device.payload_updated_at);
-  const liveMutationDecision = shouldAcceptLiveMutation({
+  const orderingDecision = shouldAcceptLiveMutation({
     incomingTimestampMs: timestampMs,
     incomingSeqNo: seqNo,
     incomingRuntimeBootId: metadataBootId ?? sessionBootId,
@@ -142,6 +143,7 @@ export const handleStatus = async (
     cachedLocalSessionKey: previousState?.localSessionKey ?? null,
     persistedWatermarkMs,
   });
+  const liveMutationDecision = applyTimestampTrust(orderingDecision, payload.timestamp_trusted);
 
   if (timestampSource !== 'payload') {
     logger.warn(

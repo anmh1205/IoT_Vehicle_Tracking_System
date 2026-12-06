@@ -46,6 +46,8 @@ test('batch validates and authenticates each record in order and forwards only h
   });
 
   const authTokens: unknown[] = [];
+  const persistedMessageIds = new Set<string>();
+  const metricWrites: string[] = [];
   t.mock.method(pool, 'query', async (sql: string, params: unknown[]) => {
     if (sql.includes('FROM devices')) {
       assert.equal(params[0], deviceId);
@@ -54,11 +56,22 @@ test('batch validates and authenticates each record in order and forwards only h
         device_id: deviceId, current_status: 'online', payload_updated_at: new Date(timestamp).toISOString(),
       }] : [] };
     }
+    if (sql.includes('INSERT INTO event_logs')) {
+      const metadata = JSON.parse(String(params[4])) as { message_id: string };
+      if (persistedMessageIds.has(metadata.message_id)) return { rows: [], rowCount: 0 };
+      persistedMessageIds.add(metadata.message_id);
+      return { rows: [{ id: persistedMessageIds.size }], rowCount: 1 };
+    }
     assert.match(sql, /SELECT id\s+FROM device_sessions/);
     assert.equal(params[0], deviceId);
-    return { rows: [] };
+    return { rows: [], rowCount: 0 };
   });
-  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }));
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).includes('/api/v1/import/prometheus')) {
+      metricWrites.push(String(init?.body ?? ''));
+    }
+    return new Response(null, { status: 204 });
+  });
 
   const forwarded: Record<string, unknown>[] = [];
   const client = Object.assign(new EventEmitter(), {
@@ -89,6 +102,7 @@ test('batch validates and authenticates each record in order and forwards only h
     ]);
     assert.deepEqual(forwarded.map((event) => event.seq_no), [1, 4, 1]);
     assert.equal(forwarded[0].message_id, forwarded[2].message_id);
+    assert.equal(metricWrites.length, 2, 'duplicate message_id must not write VictoriaMetrics twice');
     assert.ok(forwarded.every((event) => event.live_mutation === false && event.stale_reason === 'offline_replay'));
     assert.ok(forwarded.every((event) => !('auth_token' in (event.raw_payload as Record<string, unknown>))));
     assert.equal(getStatus(deviceId)?.lastSeqNo, 0);

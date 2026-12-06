@@ -136,6 +136,7 @@ export interface StatusPayload {
   boot_id?: string;
   boundary_event?: BoundaryEvent;
   timestamp: number;
+  timestamp_trusted?: boolean;
   state?: {
     ignition_state?: IgnitionState;
     motion_state?: MotionState;

@@ -8,14 +8,14 @@ const source = readFileSync(
 );
 
 const updateStart = source.indexOf('`UPDATE devices');
-const updateEnd = source.indexOf('WHERE device_id = $1`', updateStart);
-const updateSql = source.slice(updateStart, updateEnd);
+const updateEnd = source.indexOf('`', updateStart + 1);
+const updateSql = source.slice(updateStart + 1, updateEnd);
 
 test('batch device update gates every live field by watermark and session liveness', () => {
   assert.ok(updateStart >= 0 && updateEnd > updateStart);
 
   const watermarkGate =
-    "to_timestamp($6 / 1000.0) >= COALESCE(last_seen_at, '-infinity'::timestamptz)";
+    "to_timestamp($13 / 1000.0) >= COALESCE(payload_updated_at, '-infinity'::timestamptz)";
   assert.ok(updateSql.includes(watermarkGate));
   assert.ok(updateSql.includes("WHERE s.id = $7 AND s.status = 'running'"));
 
@@ -32,7 +32,7 @@ test('batch device update gates every live field by watermark and session livene
   ]) {
     const fieldStart = updateSql.indexOf(`${field} = CASE`);
     assert.ok(fieldStart >= 0, `${field} must be guarded by CASE`);
-    const fieldSlice = updateSql.slice(fieldStart, fieldStart + 900);
+    const fieldSlice = updateSql.slice(fieldStart, fieldStart + 1600);
     assert.ok(
       fieldSlice.includes(watermarkGate),
       `${field} must check the live-state watermark`,
@@ -48,12 +48,12 @@ test('batch writer keeps last_seen monotonic even when a live mutation is reject
 });
 
 
-test('batch writer keeps server-time gate separate from device-event watermark', () => {
+test('batch writer orders live mutations by device payload time and keeps last_seen monotonic', () => {
   const payloadFieldStart = updateSql.indexOf('payload_updated_at = CASE');
   assert.ok(payloadFieldStart >= 0);
   const payloadField = updateSql.slice(payloadFieldStart, payloadFieldStart + 1400);
 
-  assert.match(payloadField, /to_timestamp\(\$6 \/ 1000\.0\)/);
+  assert.doesNotMatch(payloadField, /to_timestamp\(\$6 \/ 1000\.0\)/);
   assert.match(payloadField, /to_timestamp\(\$13 \/ 1000\.0\)/);
   assert.match(payloadField, /WHERE s\.id = \$7 AND s\.status = 'running'/);
   assert.match(
