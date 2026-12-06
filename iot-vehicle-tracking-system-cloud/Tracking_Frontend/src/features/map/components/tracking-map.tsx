@@ -32,9 +32,11 @@ type PendingDiscardDialog = {
 const FollowSelectedDevice = ({
   device,
   enabled,
+  focusRequestId,
 }: {
   device: DevicePosition | null;
   enabled: boolean;
+  focusRequestId: number;
 }) => {
   const map = useMap();
   const deviceId = device?.deviceId ?? null;
@@ -46,8 +48,12 @@ const FollowSelectedDevice = ({
     lat: number;
     lon: number;
   } | null>(null);
+  const previousFocusRequestIdRef = useRef(focusRequestId);
 
   useEffect(() => {
+    const focusRequested = previousFocusRequestIdRef.current !== focusRequestId;
+    previousFocusRequestIdRef.current = focusRequestId;
+
     if (!enabled || !deviceId || !hasValidDevicePosition) {
       lastFollowedRef.current = null;
       return;
@@ -75,7 +81,7 @@ const FollowSelectedDevice = ({
 
     map.stop();
 
-    if (!isSameDevice || needsInitialZoom) {
+    if (focusRequested || !isSameDevice || needsInitialZoom) {
       map.flyTo(target, Math.max(currentZoom, 14), {
         animate: true,
         duration: 0.45,
@@ -92,7 +98,7 @@ const FollowSelectedDevice = ({
       lat: deviceLat,
       lon: deviceLon,
     };
-  }, [deviceId, deviceLat, deviceLon, enabled, hasValidDevicePosition, map]);
+  }, [deviceId, deviceLat, deviceLon, enabled, focusRequestId, hasValidDevicePosition, map]);
 
   return null;
 };
@@ -164,6 +170,7 @@ export const TrackingMap = () => {
   const access = useRoleAccess();
   const positions = useMapStore((state) => state.positions);
   const selectedDeviceId = useMapStore((state) => state.selectedDeviceId);
+  const focusRequestId = useMapStore((state) => state.focusRequestId);
   const hardMode = useMapStore((state) => state.hardMode);
   const followMode = useMapStore((state) => state.followMode);
   const showAllowedZone = useMapStore((state) => state.showAllowedZone);
@@ -425,7 +432,11 @@ export const TrackingMap = () => {
           />
 
           <RevealSelectedDevice device={selectedDevice} enabled={effectiveFollowMode} />
-          <FollowSelectedDevice device={selectedDevice} enabled={effectiveFollowMode} />
+          <FollowSelectedDevice
+            device={selectedDevice}
+            enabled={effectiveFollowMode}
+            focusRequestId={focusRequestId}
+          />
         </MapContainer>
 
         {isInspectMode ? (

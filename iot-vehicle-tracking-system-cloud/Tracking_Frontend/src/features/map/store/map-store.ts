@@ -59,6 +59,7 @@ const areRestorableStatesEqual = (
 
 export interface MapState extends MapRestorableState {
   positions: Map<string, DevicePosition>;
+  focusRequestId: number;
   searchTerm: string;
   statusFilter: 'all' | DeviceMapStatus;
   showAllowedZone: boolean;
@@ -104,6 +105,7 @@ const initialState: MapRestorableState = {
 
 export const useMapStore = create<MapState>((set) => ({
   positions: new Map(),
+  focusRequestId: 0,
   searchTerm: '',
   statusFilter: 'all',
   showAllowedZone: false,
@@ -140,6 +142,7 @@ export const useMapStore = create<MapState>((set) => ({
         !(device.lat === 0 && device.lon === 0);
 
       return {
+        focusRequestId: state.focusRequestId + 1,
         selectedDeviceId: id,
         hardMode: 'inspect-device',
         followMode: true,
