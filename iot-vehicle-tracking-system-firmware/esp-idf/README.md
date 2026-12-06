@@ -47,6 +47,27 @@ FAKE sleep still stops the radios. With the USB rule disabled, real sleep drops
 the USB console/JTAG link; this is expected. Automatic light sleep remains disabled
 at boot independently of these explicit FSM sleep choices.
 
+## Vehicle supply and low-voltage cutoff
+
+P1 is a constant, always-on +12 V battery input. Ignition is inferred from the
+vehicle-voltage ADC sample: the configured default ON threshold remains 13,000 mV,
+with the existing 500 mV hysteresis and ignition debounce. IGN OFF closes the
+current trip session and enters parked policy while the board remains powered; it
+does not imply that vehicle power disappeared.
+
+With IGN OFF, voltage must remain continuously below `CONFIG_IVTS_CUTOFF_THRESHOLD_MV`
+(default 12,000 mV) for `CONFIG_IVTS_CUTOFF_DEBOUNCE_S` (default 30 s) before
+requesting cutoff. Any sample at or above the cutoff threshold or ignition ON/UNKNOWN
+restarts the debounce. A pending request clears at threshold plus
+`CONFIG_IVTS_CUTOFF_HYST_MV` (default 500 mV) before cutoff entry. The app allows
+the session boundary and publish/queue work to drain, then stops the radios and
+enters deep sleep with timer wake only. `CONFIG_IVTS_CUTOFF_WAKE_S` defaults to
+60 s and is capped at 60 s. A CRC-protected NVS latch survives brownout and reset;
+on timer wake, startup reads the vehicle ADC before modem initialization. It stays
+in cutoff through 13,000 mV and resumes normal startup only above the configured
+ignition ON threshold. The cutoff state is logged locally; no cloud status/event
+field was added.
+
 First-party C/H sources use `.clang-format`: Allman function/control braces,
 mandatory control-body braces, four spaces and a 120-column limit. Include order
 and Doxygen text are preserved. Run the ESP-IDF formatter from this directory:

@@ -11,6 +11,7 @@
 #include "session/motion_alarm.h"
 #include "app_internal.h"
 #include "board/board_power.h"
+#include "board/board_sensors.h"
 #include "command/command.h"
 #include "device/device.h"
 #include "platform/log.h"
@@ -18,6 +19,7 @@
 #include "fw/fw_update.h"
 #include "ota/ota.h"
 #include "ivts_core/base/str.h"
+#include "ivts_core/fsm/cutoff.h"
 #include "ivts_core/model/record.h"
 #include "platform/platform.h"
 #include "runtime/runtime.h"
@@ -26,6 +28,8 @@
 #include "config/config_portal.h"
 #include "session/session_tracker.h"
 #include "storage/storage.h"
+#include "storage/nvs_store.h"
+#include "sdkconfig.h"
 
 #define BOOT_ID_ATTEMPTS 3u /**< Maximum counter allocation attempts on a cold boot. */
 #define BOOT_ID_RETRY_MS 20u /**< Delay between failed counter allocations in milliseconds. */
@@ -168,6 +172,46 @@ static void restore_boot_identity(void)
     app_device_set_boot_id(boot_id);
 }
 
+/** @brief Recheck a retained cutoff before modem initialization and sleep with timer wake only. */
+static bool boot_cutoff_gate(uint16_t ignition_threshold_mv)
+{
+    bool latched = false;
+    ivts_err_t latch_result = storage_cutoff_load(&latched);
+    uint16_t vehicle_mv = 0u;
+    uint16_t device_mv = 0u;
+    ivts_err_t sample_result = board_power_read(&vehicle_mv, &device_mv);
+    if (latch_result != IVTS_OK)
+    {
+        IVTS_LOGW(APP_TAG, "cutoff latch result=%s action=continue_boot", ivts_err_name(latch_result));
+        latched = false;
+    }
+    bool enter = ivts_cutoff_remains_active(latched, sample_result == IVTS_OK, vehicle_mv, ignition_threshold_mv);
+    if (!enter)
+    {
+        if (latched && sample_result == IVTS_OK && vehicle_mv > ignition_threshold_mv)
+        {
+            (void)storage_cutoff_save(false);
+        }
+        return false;
+    }
+
+    if (sample_result == IVTS_OK)
+    {
+        app_session_tick(IVTS_IGN_OFF, app_device_tracking_enabled(), app_device_boot_id());
+        app_rtc_ctx_save(app_device_boot_id(), app_msg_seq_current(), IVTS_ST_SLEEP);
+    }
+    IVTS_LOGW(APP_TAG, "cutoff enter vehicle=%umV sample=%s wake=%us", (unsigned)vehicle_mv,
+              ivts_err_name(sample_result), (unsigned)CONFIG_IVTS_CUTOFF_WAKE_S);
+    const board_sleep_req_t request = {
+        .deep = true,
+        .seconds = CONFIG_IVTS_CUTOFF_WAKE_S,
+        .arm_imu = false,
+    };
+    (void)board_sleep(&request);
+    /* A successful deep sleep never returns. If entry was rejected, keep the modem uninitialized. */
+    return true;
+}
+
 /** @brief Raise each firmware tag to DEBUG when enabled by the build. */
 static void apply_log_levels(void)
 {
@@ -209,6 +253,11 @@ bool app_boot_init(void)
     }
     provisioned = resolve_provisioning(&config);
 #endif
+    restore_boot_identity();
+    if (boot_cutoff_gate(config.ignition_adc_threshold_mv))
+    {
+        return false;
+    }
     /*
      * Disable automatic light sleep. The app sleep controller coordinates
      * modem and BLE shutdown before asking the board to sleep.
@@ -219,7 +268,6 @@ bool app_boot_init(void)
         IVTS_LOGW(APP_TAG, "init step=power_management result=%s", ivts_err_name(e));
     }
     app_config_apply(&config);
-    restore_boot_identity();
     if (!app_wiring_init_modem(sink, &config, provisioned))
     {
         return false;

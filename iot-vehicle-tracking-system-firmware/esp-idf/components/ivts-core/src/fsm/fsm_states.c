@@ -96,6 +96,18 @@ static void enter_sleep(ivts_fsm_t *f, const ivts_fsm_cfg_t *c, const ivts_fsm_i
     f->sleep_mode = out->sleep_mode;
 }
 
+/** @brief Enter timer-only cutoff sleep after the app has closed and drained session work. */
+static void enter_cutoff_sleep(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivts_fsm_in_t *in,
+                               ivts_fsm_out_t *out)
+{
+    go(fsm, out, IVTS_ST_SLEEP, in->now);
+    out->actions |= IVTS_ACT_SLEEP | IVTS_ACT_GNSS_OFF | IVTS_ACT_CUTOFF;
+    out->sleep_mode = IVTS_SLEEP_DEEP;
+    out->sleep_s = cfg->cutoff_wake_s;
+    out->sleep_arm_motion = false;
+    fsm->sleep_mode = IVTS_SLEEP_DEEP;
+}
+
 /** @brief Enter DRIVING, request OBD and optionally request GNSS activation. */
 static void enter_driving(ivts_fsm_t *fsm, ivts_fsm_out_t *out, ivts_ms_t now, bool start_gnss)
 {
@@ -150,8 +162,13 @@ static void step_check_ign(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivt
     {
         return;
     }
+    /* A low battery cutoff takes priority after ignition is confirmed off. */
+    if (in->cutoff_requested)
+    {
+        go(fsm, out, IVTS_ST_PARKED, in->now);
+    }
     /* Give motion priority over a timer wake once ignition is off or its check expires. */
-    if (fsm->wake == IVTS_WAKE_MOTION || in->motion == IVTS_MOTION_MOVING)
+    else if (fsm->wake == IVTS_WAKE_MOTION || in->motion == IVTS_MOTION_MOVING)
     {
         enter_alarm(fsm, out, in->now);
     }
@@ -183,7 +200,7 @@ static void step_driving(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivts_
     }
 }
 
-/** @brief Prioritize ignition and motion before evaluating settled sleep eligibility. */
+/** @brief Prioritize ignition and low-voltage cutoff before parked motion and sleep policy. */
 static void step_parked(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivts_fsm_in_t *in, ivts_fsm_out_t *out)
 {
     if (in->ignition == IVTS_IGN_ON)
@@ -192,7 +209,13 @@ static void step_parked(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivts_f
         return;
     }
     ivts_ms_t in_state = ivts_elapsed(in->now, fsm->entered_ms);
-    if (in->motion == IVTS_MOTION_MOVING && in_state > 0u)
+    if (in->cutoff_requested &&
+        (drained(in) || (in_state >= cfg->awake_max_ms && in->publish_idle)))
+    {
+        enter_cutoff_sleep(fsm, cfg, in, out);
+        return;
+    }
+    if (!in->cutoff_requested && in->motion == IVTS_MOTION_MOVING && in_state > 0u)
     {
         enter_alarm(fsm, out, in->now);
         return;
@@ -212,6 +235,12 @@ static void step_alarm(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivts_fs
         enter_driving(fsm, out, in->now, false);
         return;
     }
+    if (in->cutoff_requested)
+    {
+        go(fsm, out, IVTS_ST_PARKED, in->now);
+        out->actions |= IVTS_ACT_OBD_STOP;
+        return;
+    }
     periodic_raw(fsm, out, in->now, cfg->alarm_ms);
     status_once(fsm, out, in->now);
     /* Measure the minimum alarm duration from entry and require motion to clear before exit. */
@@ -227,6 +256,11 @@ static void step_heartbeat(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivt
     if (in->ignition == IVTS_IGN_ON)
     {
         enter_driving(fsm, out, in->now, true);
+        return;
+    }
+    if (in->cutoff_requested)
+    {
+        go(fsm, out, IVTS_ST_PARKED, in->now);
         return;
     }
     if (in->motion == IVTS_MOTION_MOVING)

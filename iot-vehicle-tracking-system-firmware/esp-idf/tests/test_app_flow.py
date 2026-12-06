@@ -77,6 +77,8 @@ def executable():
     "sleep_dispatch_sequence",
     "usb_sleep_late_connection",
     "fake_sleep_ignition",
+    "low_voltage_cutoff",
+    "low_voltage_cranking_dip",
     "fake_sleep_motion",
     "fake_sleep_recovery",
     "fake_sleep_timer",

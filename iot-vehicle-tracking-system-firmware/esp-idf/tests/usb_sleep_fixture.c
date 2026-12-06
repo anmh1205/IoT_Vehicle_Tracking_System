@@ -8,8 +8,11 @@
  */
 #include <assert.h>
 #include <stdlib.h>
+#include <string.h>
 #include "board/board_power.h"
 #include "ivts_core/fsm/fsm.h"
+#include "ivts_core/fsm/cutoff.h"
+#include "ivts_core/fsm/axes.h"
 
 static bool s_connected; /**< Single-threaded mock SOF connection result. */
 static uint64_t s_now_ms; /**< Single-threaded monotonic test clock. */
@@ -94,12 +97,84 @@ static void check_selection(bool enabled, bool usb, bool deep, bool heartbeat)
     assert(fsm.wake == IVTS_WAKE_TIMER && (out.actions & IVTS_ACT_WAKE) != 0u);
 }
 
+static void check_cutoff(void)
+{
+    ivts_cutoff_t cutoff = {0};
+    ivts_fsm_t fsm = {.state = IVTS_ST_PARKED};
+    ivts_fsm_cfg_t cfg = {.cutoff_wake_s = 60u, .heartbeat_s = 120u};
+    ivts_fsm_in_t in = {.now = 1u, .ignition = IVTS_IGN_OFF, .publish_idle = true, .cutoff_requested = true,
+                        .usb_connected = true};
+    ivts_fsm_out_t out;
+
+    ivts_axes_t axes;
+    ivts_axes_cfg_t axes_cfg = {.on_threshold_mv = 13000u, .hysteresis_mv = 500u};
+    ivts_axes_init(&axes);
+    (void)ivts_axes_on_power(&axes, &axes_cfg, 12200u, 1u);
+    assert(axes.ign == IVTS_IGN_OFF); /* IGN OFF remains meaningful with the 12 V feed present. */
+
+    /* A short 9.5 V cranking dip cannot request cutoff. */
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 9500u, 0u, 12000u, 500u, 30000u));
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 9500u, 1000u, 12000u, 500u, 30000u));
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 9500u, 2000u, 12000u, 500u, 30000u));
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 9500u, 3000u, 12000u, 500u, 30000u));
+
+    cutoff = (ivts_cutoff_t){0};
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 11999u, 0u, 12000u, 500u, 30000u));
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 11999u, 29999u, 12000u, 500u, 30000u));
+    assert(ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 11999u, 30000u, 12000u, 500u, 30000u));
+    assert(ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 12000u, 31000u, 12000u, 500u, 30000u));
+    assert(ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 12499u, 32000u, 12000u, 500u, 30000u));
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 12500u, 33000u, 12000u, 500u, 30000u));
+
+    cutoff = (ivts_cutoff_t){0};
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 11999u, 0u, 12000u, 500u, 30000u));
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 12000u, 29000u, 12000u, 500u, 30000u));
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 11999u, 29500u, 12000u, 500u, 30000u));
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 11999u, 59499u, 12000u, 500u, 30000u));
+    assert(ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 11999u, 59500u, 12000u, 500u, 30000u));
+
+    cutoff = (ivts_cutoff_t){0};
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 11999u, 0u, 12000u, 500u, 30000u));
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_UNKNOWN, 11999u, 10000u, 12000u, 500u, 30000u));
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 11999u, 10001u, 12000u, 500u, 30000u));
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 11999u, 40000u, 12000u, 500u, 30000u));
+    assert(ivts_cutoff_on_sample(&cutoff, IVTS_IGN_OFF, 11999u, 40001u, 12000u, 500u, 30000u));
+    assert(ivts_cutoff_remains_active(true, true, 12000u, 13000u));
+    assert(ivts_cutoff_remains_active(true, true, 12999u, 13000u));
+    assert(ivts_cutoff_remains_active(true, true, 13000u, 13000u));
+    assert(!ivts_cutoff_remains_active(true, true, 13001u, 13000u));
+    assert(ivts_cutoff_remains_active(true, false, 14000u, 13000u));
+    assert(!ivts_cutoff_remains_active(false, true, 9500u, 13000u)); /* Unlatched boot uses runtime debounce. */
+    assert(!ivts_cutoff_remains_active(false, false, 0u, 13000u)); /* A latch read error is treated as unset. */
+    assert(!ivts_cutoff_on_sample(&cutoff, IVTS_IGN_ON, 13000u, 41000u, 12000u, 500u, 30000u));
+
+    ivts_fsm_step(&fsm, &cfg, &in, &out);
+    assert(fsm.state == IVTS_ST_SLEEP && out.sleep_mode == IVTS_SLEEP_DEEP);
+    assert(out.sleep_s == 60u && out.sleep_s <= 60u && !out.sleep_arm_motion);
+    assert((out.actions & (IVTS_ACT_CUTOFF | IVTS_ACT_SLEEP)) == (IVTS_ACT_CUTOFF | IVTS_ACT_SLEEP));
+
+    fsm = (ivts_fsm_t){.state = IVTS_ST_HEARTBEAT};
+    in.now = 2u;
+    ivts_fsm_step(&fsm, &cfg, &in, &out);
+    assert(fsm.state == IVTS_ST_PARKED && (out.actions & IVTS_ACT_SLEEP) == 0u);
+    in.now = 3u;
+    ivts_fsm_step(&fsm, &cfg, &in, &out);
+    assert(fsm.state == IVTS_ST_SLEEP && out.sleep_s <= 60u && !out.sleep_arm_motion);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2 || argc == 5);
     if (argc == 2)
     {
-        check_detection(atoi(argv[1]) != 0);
+        if (strcmp(argv[1], "cutoff") == 0)
+        {
+            check_cutoff();
+        }
+        else
+        {
+            check_detection(atoi(argv[1]) != 0);
+        }
     }
     else
     {

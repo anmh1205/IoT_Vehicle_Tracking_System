@@ -19,6 +19,7 @@
 #define NS "ivts" /**< NVS namespace for IVTS records. */
 #define KEY_CFG "cfg" /**< NVS key for the configuration blob. */
 #define KEY_BOOT "boot" /**< NVS key for the persistent boot counter. */
+#define KEY_CUTOFF "cutoff" /**< Durable low-voltage cutoff latch. */
 #define BLOB_MAGIC 0x49565453u /**< Numeric format identifier for an IVTS record envelope. */
 #define CFG_VERSION 3u /**< Payload layout version with tracking provenance. */
 #define CFG_V1_SIZE 422u /**< Deployed seconds-only layout, including trailing padding. */
@@ -308,4 +309,30 @@ ivts_err_t storage_boot_id_save(uint32_t boot_id)
     }
     nvs_close(nh);
     return platform_err_from_esp(e);
+}
+
+ivts_err_t storage_cutoff_load(bool *active)
+{
+    if (active == NULL)
+    {
+        return IVTS_ERR_INVALID_ARG;
+    }
+    uint8_t value = 0u;
+    ivts_err_t error = storage_record_load(KEY_CUTOFF, 1u, &value, sizeof value);
+    if (error == IVTS_ERR_NOT_FOUND)
+    {
+        *active = false;
+        return IVTS_OK;
+    }
+    if (error == IVTS_OK)
+    {
+        *active = value == 1u;
+    }
+    return error;
+}
+
+ivts_err_t storage_cutoff_save(bool active)
+{
+    uint8_t value = active ? 1u : 0u;
+    return storage_record_save(KEY_CUTOFF, 1u, &value, sizeof value);
 }

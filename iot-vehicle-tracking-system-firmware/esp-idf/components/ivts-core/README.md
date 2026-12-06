@@ -42,3 +42,7 @@ worker to pop exactly the sent prefix using its token and count. The alternating
 SD checkpoint files remain the source of truth on reset, so an interrupted pop
 or checkpoint can replay acknowledged records. Receivers deduplicate records by
 device and message identity, independently of batch boundaries.
+
+### Voltage cutoff policy
+
+Ignition ON remains the vehicle-voltage threshold (13,000 mV default); ignition axes preserve their configured hysteresis and debounce. The app-side cutoff request enters below 12,000 mV with ignition OFF, clears an unentered request at 12,500 mV, and chooses timer-only deep sleep after safe boundary/publish work. A retained cutoff exits only above the ignition ON threshold. Threshold, request hysteresis and timer period are build-time Kconfig settings.
