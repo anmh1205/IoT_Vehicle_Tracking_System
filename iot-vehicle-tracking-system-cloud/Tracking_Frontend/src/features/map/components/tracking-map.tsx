@@ -18,6 +18,7 @@ import { MapAllowedZonePanel } from './map-allowed-zone-panel';
 import { MapControls } from './map-controls';
 import { MapInspectRail } from './map-inspect-rail';
 import { filterDevices } from './map-panel-utils';
+import { observeMapLayout, offsetMapCenter } from '../lib/map-layout';
 import { MapSelectedDeviceOverlay } from './map-selected-device-overlay';
 
 const VIEWPORT_SYNC_EPSILON = 0.000001;
@@ -32,10 +33,12 @@ type PendingDiscardDialog = {
 const FollowSelectedDevice = ({
   device,
   enabled,
+  overlayWidth,
   focusRequestId,
 }: {
   device: DevicePosition | null;
   enabled: boolean;
+  overlayWidth: number;
   focusRequestId: number;
 }) => {
   const map = useMap();
@@ -67,11 +70,15 @@ const FollowSelectedDevice = ({
       !lastFollowed ||
       !isSameDevice ||
       map.distance([lastFollowed.lat, lastFollowed.lon], target) >= FOLLOW_MIN_MOVE_METERS;
-    const centerDistance = map.distance(map.getCenter(), target);
     const needsInitialZoom = currentZoom < 14;
+    const zoom = Math.max(currentZoom, 14);
+    const projected = map.project(target, zoom);
+    const center = map.unproject(offsetMapCenter(projected, overlayWidth, map.getSize().x), zoom);
+    const centerDistance = map.distance(map.getCenter(), center);
 
     if (
       isSameDevice &&
+      !focusRequested &&
       !movedSinceLastFollow &&
       !needsInitialZoom &&
       centerDistance < FOLLOW_CENTER_EPSILON_METERS
@@ -82,12 +89,12 @@ const FollowSelectedDevice = ({
     map.stop();
 
     if (focusRequested || !isSameDevice || needsInitialZoom) {
-      map.flyTo(target, Math.max(currentZoom, 14), {
+      map.flyTo(center, zoom, {
         animate: true,
         duration: 0.45,
       });
     } else {
-      map.panTo(target, {
+      map.panTo(center, {
         animate: true,
         duration: 0.25,
       });
@@ -98,8 +105,21 @@ const FollowSelectedDevice = ({
       lat: deviceLat,
       lon: deviceLon,
     };
-  }, [deviceId, deviceLat, deviceLon, enabled, focusRequestId, hasValidDevicePosition, map]);
+  }, [deviceId, deviceLat, deviceLon, enabled, focusRequestId, hasValidDevicePosition, map, overlayWidth]);
 
+  return null;
+};
+
+const MapLayoutObserver = ({ railVisible, onOverlayWidth }: {
+  railVisible: boolean;
+  onOverlayWidth: (width: number) => void;
+}) => {
+  const map = useMap();
+  useEffect(() => {
+    const container = map.getContainer();
+    const rail = container.parentElement?.querySelector<HTMLElement>('[data-map-inspect-rail]') ?? null;
+    return observeMapLayout(container, rail, () => map.invalidateSize({ pan: false }), onOverlayWidth);
+  }, [map, onOverlayWidth, railVisible]);
   return null;
 };
 
@@ -169,6 +189,7 @@ const SyncMapViewport = ({ viewport }: { viewport: MapViewport }) => {
 export const TrackingMap = () => {
   const access = useRoleAccess();
   const positions = useMapStore((state) => state.positions);
+  const [overlayWidth, setOverlayWidth] = useState(0);
   const selectedDeviceId = useMapStore((state) => state.selectedDeviceId);
   const focusRequestId = useMapStore((state) => state.focusRequestId);
   const hardMode = useMapStore((state) => state.hardMode);
@@ -419,6 +440,7 @@ export const TrackingMap = () => {
           />
 
           <SyncMapViewport viewport={mapViewport} />
+          <MapLayoutObserver railVisible={inspectRailVisible} onOverlayWidth={setOverlayWidth} />
 
           <MapControls
             devices={mapDevices}
@@ -436,6 +458,7 @@ export const TrackingMap = () => {
             device={selectedDevice}
             enabled={effectiveFollowMode}
             focusRequestId={focusRequestId}
+            overlayWidth={overlayWidth}
           />
         </MapContainer>
 
