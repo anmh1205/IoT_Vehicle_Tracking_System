@@ -38,10 +38,7 @@ static bool s_resume_link_pending; /**< Retry link enable until the modem queue 
 static bool s_suppress_link_resume; /**< Cutoff retries stay offline when a shutdown attempt aborts. */
 static bool s_link_held_offline; /**< A rejected cutoff left the modem stopped until ignition ON. */
 
-static bool is_cutoff_request(const ivts_fsm_out_t *out)
-{
-    return (out->actions & IVTS_ACT_CUTOFF) != 0u;
-}
+static bool is_cutoff_request(const ivts_fsm_out_t *out) { return (out->actions & IVTS_ACT_CUTOFF) != 0u; }
 
 void app_sleep_on_motion(uint32_t motion_seq) { s_dispatched_motion_seq = motion_seq; }
 
@@ -134,7 +131,7 @@ static void finish_sleep_request(const ivts_fsm_out_t *out, bool stopped, ivts_f
             s_suppress_link_resume = s_abort_wake != IVTS_WAKE_IGNITION;
         }
         IVTS_LOGW(APP_TAG, "sleep abort reason=%s",
-                  maintenance_blocks                    ? "maintenance"
+                  maintenance_blocks                   ? "maintenance"
                   : s_abort_wake == IVTS_WAKE_MOTION   ? "motion"
                   : !stopped                           ? "modem_running"
                   : s_abort_wake == IVTS_WAKE_IGNITION ? "ignition_on"

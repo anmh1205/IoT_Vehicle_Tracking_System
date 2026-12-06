@@ -16,5 +16,4 @@ bool ivts_cutoff_on_sample(ivts_cutoff_t *state, ivts_ignition_t ignition, uint1
                            uint16_t threshold_mv, uint16_t hysteresis_mv, uint32_t debounce_ms);
 
 /** @brief Keep a retained cutoff latch until a valid sample is strictly above ignition ON. */
-bool ivts_cutoff_remains_active(bool latched, bool sample_valid, uint16_t vehicle_mv,
-                                uint16_t ignition_threshold_mv);
+bool ivts_cutoff_remains_active(bool latched, bool sample_valid, uint16_t vehicle_mv, uint16_t ignition_threshold_mv);

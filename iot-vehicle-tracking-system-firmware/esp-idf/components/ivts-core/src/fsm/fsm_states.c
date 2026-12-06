@@ -97,8 +97,7 @@ static void enter_sleep(ivts_fsm_t *f, const ivts_fsm_cfg_t *c, const ivts_fsm_i
 }
 
 /** @brief Enter timer-only cutoff sleep after the app has closed and drained session work. */
-static void enter_cutoff_sleep(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivts_fsm_in_t *in,
-                               ivts_fsm_out_t *out)
+static void enter_cutoff_sleep(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivts_fsm_in_t *in, ivts_fsm_out_t *out)
 {
     go(fsm, out, IVTS_ST_SLEEP, in->now);
     out->actions |= IVTS_ACT_SLEEP | IVTS_ACT_GNSS_OFF | IVTS_ACT_CUTOFF;
@@ -209,8 +208,7 @@ static void step_parked(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivts_f
         return;
     }
     ivts_ms_t in_state = ivts_elapsed(in->now, fsm->entered_ms);
-    if (in->cutoff_requested &&
-        (drained(in) || (in_state >= cfg->awake_max_ms && in->publish_idle)))
+    if (in->cutoff_requested && (drained(in) || (in_state >= cfg->awake_max_ms && in->publish_idle)))
     {
         enter_cutoff_sleep(fsm, cfg, in, out);
         return;

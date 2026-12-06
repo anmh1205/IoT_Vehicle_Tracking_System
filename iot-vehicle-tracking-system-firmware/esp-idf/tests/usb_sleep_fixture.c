@@ -102,8 +102,8 @@ static void check_cutoff(void)
     ivts_cutoff_t cutoff = {0};
     ivts_fsm_t fsm = {.state = IVTS_ST_PARKED};
     ivts_fsm_cfg_t cfg = {.cutoff_wake_s = 60u, .heartbeat_s = 120u};
-    ivts_fsm_in_t in = {.now = 1u, .ignition = IVTS_IGN_OFF, .publish_idle = true, .cutoff_requested = true,
-                        .usb_connected = true};
+    ivts_fsm_in_t in = {
+        .now = 1u, .ignition = IVTS_IGN_OFF, .publish_idle = true, .cutoff_requested = true, .usb_connected = true};
     ivts_fsm_out_t out;
 
     ivts_axes_t axes;

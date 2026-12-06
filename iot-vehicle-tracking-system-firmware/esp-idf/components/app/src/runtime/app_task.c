@@ -299,10 +299,9 @@ static void apply_fsm_transition(const ivts_fsm_out_t *out, ivts_fsm_state_t bef
                   ivts_link_name(modem_link_state()));
         if (out->actions & IVTS_ACT_SLEEP)
         {
-            const char *reason =
-                (out->actions & IVTS_ACT_CUTOFF) != 0u ? "cutoff"
-                : out->sleep_mode == IVTS_SLEEP_FAKE  ? (!s_fsm_cfg.sleep_enabled ? "config" : "usb")
-                                                      : "policy";
+            const char *reason = (out->actions & IVTS_ACT_CUTOFF) != 0u ? "cutoff"
+                                 : out->sleep_mode == IVTS_SLEEP_FAKE   ? (!s_fsm_cfg.sleep_enabled ? "config" : "usb")
+                                                                        : "policy";
 #if CONFIG_IVTS_FORCE_FAKE_SLEEP
             reason = "forced";
 #endif
