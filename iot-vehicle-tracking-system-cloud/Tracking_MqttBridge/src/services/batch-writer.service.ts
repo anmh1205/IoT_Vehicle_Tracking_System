@@ -1,6 +1,6 @@
 import { pool } from '../infrastructure/database';
 import { logger } from '../infrastructure/logger';
-import { createRetryableBatchQueue } from './retryable-batch-queue';
+import { createCommittedBatchQueue } from './committed-batch-queue';
 import type { RuntimeStateSnapshot } from '../types/device-state.types';
 
 interface DeviceUpdate {
@@ -261,9 +261,10 @@ const persistBatch = async (batch: readonly DeviceUpdate[]): Promise<void> => {
   }
 };
 
-const batchQueue = createRetryableBatchQueue<DeviceUpdate>({
+const batchQueue = createCommittedBatchQueue<DeviceUpdate>({
   capacity: MAX_PENDING_UPDATES,
   batchSize: MAX_BUFFER_SIZE,
+  waitTimeoutMs: 30_000,
   writeBatch: persistBatch,
   onDropped: (update) => {
     logger.error(
@@ -287,12 +288,7 @@ const batchQueue = createRetryableBatchQueue<DeviceUpdate>({
   },
 });
 
-export const addUpdate = (update: DeviceUpdate): void => {
-  batchQueue.enqueue(update);
-  if (batchQueue.pendingCount() >= MAX_BUFFER_SIZE) {
-    void batchQueue.flush();
-  }
-};
+export const addUpdate = (update: DeviceUpdate): Promise<void> => batchQueue.enqueue(update);
 
 const flush = async (): Promise<void> => {
   await batchQueue.flush();
@@ -327,11 +323,6 @@ export const stopBatchWriter = async (): Promise<void> => {
 
   // Wait for any active commit; then attempt every remaining bounded batch.
   // A failed commit is explicit: a volatile queue cannot promise durability.
-  while (batchQueue.pendingCount() > 0) {
-    const accepted = await batchQueue.flush(true);
-    if (!accepted) {
-      throw new Error('MQTT Bridge stopped with uncommitted device updates in memory');
-    }
-  }
+  await batchQueue.stop();
   logger.info({ event: 'batch_writer_stopped' }, 'Batch writer stopped');
 };

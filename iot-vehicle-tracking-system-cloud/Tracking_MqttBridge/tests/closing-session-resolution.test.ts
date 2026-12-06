@@ -9,6 +9,7 @@ import {
   findDeviceSessionIdByIdentity,
   pool,
   touchDeviceSession,
+  validateDevice,
 } from '../src/infrastructure/database';
 
 const writablePool = pool as unknown as {
@@ -21,6 +22,13 @@ const writablePool = pool as unknown as {
 
 test.after(async () => {
   await closePool();
+});
+
+test('device authentication propagates database failure instead of reporting invalid credentials', async (t) => {
+  const originalQuery = writablePool.query;
+  writablePool.query = async () => { throw new Error('database unavailable'); };
+  t.after(() => { writablePool.query = originalQuery; });
+  await assert.rejects(validateDevice('TRACKER_001', 'test-token'), /database unavailable/);
 });
 
 test('findClosingDeviceSessionIdByIdentity matches completed sessions near the close timestamp', async (t) => {

@@ -75,7 +75,7 @@ export const validateDevice = async (
     return await findAuthenticatedDevice(deviceId, authToken);
   } catch (err) {
     logger.error({ err, deviceId, event: 'validate_device_failed' }, 'Validate device failed');
-    return null;
+    throw err;
   }
 };
 /**
