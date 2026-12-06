@@ -31,3 +31,14 @@ export const observeMapLayout = (
     window.removeEventListener('resize', update);
   };
 };
+
+export const shouldRecenterDevice = ({
+  sameDevice, focusRequested, moved, needsInitialZoom, overlayChanged, centerDistance,
+}: {
+  sameDevice: boolean;
+  focusRequested: boolean;
+  moved: boolean;
+  needsInitialZoom: boolean;
+  overlayChanged: boolean;
+  centerDistance: number;
+}) => !sameDevice || focusRequested || moved || needsInitialZoom || overlayChanged || centerDistance >= 4;
