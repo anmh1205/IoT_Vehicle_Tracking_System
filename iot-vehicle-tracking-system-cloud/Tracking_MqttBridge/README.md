@@ -24,13 +24,19 @@ sequence. PostgreSQL session receipts deduplicate `(session_id, message_id)`
 before updating aggregates. The backend inserts RAW history into `event_logs`
 with `ON CONFLICT DO NOTHING` against the existing unique device/message index.
 These constraints apply even when the same sample arrives in different batches
-or through live RAW. The existing VictoriaMetrics and VictoriaLogs writes run
-per delivery.
+or through live RAW. The Bridge inserts the raw event log with
+`ON CONFLICT DO NOTHING RETURNING`; it writes VictoriaMetrics only when that
+insert creates a new `(device_id, message_id)` row. The Backend's matching
+event-log insert remains conflict-safe. VictoriaLogs writes still run per
+delivery.
 
-The tracker advances its SD queue on the broker's PUBACK. The Bridge handles
-the batch before returning its own PUBACK to the broker. RAW history still
-travels to the backend on the existing QoS 0 internal data topic, so these
-acknowledgments do not confirm a committed PostgreSQL history row.
+The tracker advances its SD queue on the device-to-broker PUBACK, which is
+independent of the broker-to-Bridge acknowledgment and does not confirm a
+committed history row. For an accepted batch record, the Bridge propagates
+raw history insertion errors so its QoS 1 delivery can be retried; successful
+replays use the unique device/message index to avoid duplicate history rows.
+This depends on broker session retention and redelivery. The backend's internal
+RAW data topic remains QoS 0 and does not provide a durability acknowledgment.
 
 ## Superseded session closure
 

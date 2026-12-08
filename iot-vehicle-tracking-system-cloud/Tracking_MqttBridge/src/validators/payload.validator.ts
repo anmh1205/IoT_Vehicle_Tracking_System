@@ -143,6 +143,7 @@ const statusPayloadBaseSchema = z.object({
   boot_id: z.string().min(1).optional(),
   boundary_event: boundaryEventSchema.optional(),
   timestamp: z.number().positive(),
+  timestamp_trusted: z.boolean().optional(),
   state: runtimeStateSchema.optional(),
   device_alerts: z.array(runtimeAlertSchema).optional(),
   ecu_alerts: z.array(runtimeAlertSchema).optional(),

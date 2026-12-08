@@ -126,7 +126,8 @@ export const updateDeviceStatus = async (
                WHEN $9::timestamptz IS NULL THEN payload_updated_at
                ELSE GREATEST(COALESCE(payload_updated_at, $9::timestamptz), $9::timestamptz)
              END
-         WHERE device_id = $1`,
+         WHERE device_id = $1
+           AND ($9::timestamptz IS NULL OR $9::timestamptz >= COALESCE(payload_updated_at, '-infinity'::timestamptz))`,
         [
           deviceId,
           status,
@@ -151,7 +152,8 @@ export const updateDeviceStatus = async (
                WHEN $4::timestamptz IS NULL THEN payload_updated_at
                ELSE GREATEST(COALESCE(payload_updated_at, $4::timestamptz), $4::timestamptz)
              END
-         WHERE device_id = $1`,
+         WHERE device_id = $1
+           AND ($4::timestamptz IS NULL OR $4::timestamptz >= COALESCE(payload_updated_at, '-infinity'::timestamptz))`,
         [deviceId, status, lastSeenAt, payloadUpdatedAt],
       );
       return;
@@ -193,6 +195,45 @@ export const updateDeviceStatus = async (
     logger.error({ err, deviceId, event: 'update_device_status_failed' }, 'Update device status failed');
     throw err;
   }
+};
+
+export interface RawDataEventLogInput {
+  deviceId: string;
+  sessionId: number | null;
+  messageId?: string;
+  schemaVersion?: string;
+  seqNo?: number;
+  bootId?: string;
+  timestamp: string;
+  context: Record<string, unknown>;
+}
+
+/** Persist raw telemetry once using the existing device/message unique index. */
+export const persistRawDataEventLog = async (event: RawDataEventLogInput): Promise<boolean> => {
+  const result = await pool.query(
+    `INSERT INTO event_logs (
+      correlation_id, device_id, session_id, event_type, event_code, severity,
+      context, metadata, message, device_timestamp, server_timestamp
+    )
+    VALUES ($1, $2, $3, 'status_change', 'mqtt_bridge_rawdata', 'info', $4::jsonb, $5::jsonb, $6, $7, NOW())
+    ON CONFLICT DO NOTHING
+    RETURNING id`,
+    [
+      `bridge-${event.messageId ?? `${event.deviceId}-${Date.now()}`}`,
+      event.deviceId,
+      event.sessionId,
+      JSON.stringify(event.context),
+      JSON.stringify({
+        message_id: event.messageId ?? null,
+        schema_version: event.schemaVersion ?? null,
+        seq_no: event.seqNo ?? null,
+        boot_id: event.bootId ?? null,
+      }),
+      'MQTT Bridge telemetry forwarded',
+      event.timestamp,
+    ],
+  );
+  return (result.rowCount ?? 0) > 0;
 };
 
 export const ensureDeviceSession = async (

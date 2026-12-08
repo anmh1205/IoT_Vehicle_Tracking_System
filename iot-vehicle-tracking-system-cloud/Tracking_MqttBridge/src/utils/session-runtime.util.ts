@@ -152,3 +152,11 @@ export const shouldAcceptLiveMutation = (params: {
 
   return { accept: true, reason: 'fresh', watermarkMs: normalizedWatermarkMs };
 };
+
+export const applyTimestampTrust = <T extends { accept: boolean; reason: string }>(
+  decision: T,
+  timestampTrusted: boolean | undefined,
+): T | (Omit<T, 'accept' | 'reason'> & { accept: false; reason: 'timestamp_untrusted' }) =>
+  timestampTrusted === false
+    ? { ...decision, accept: false, reason: 'timestamp_untrusted' }
+    : decision;

@@ -9,6 +9,7 @@ import {
   syncActiveObdDtcAlerts,
   touchDeviceSession,
   validateDevice,
+  persistRawDataEventLog,
 } from '../infrastructure/database';
 import { writeDeviceTelemetry } from '../infrastructure/victoriametrics';
 import { writeDeviceEvent } from '../infrastructure/victorialogs';
@@ -24,6 +25,7 @@ import { resolveLocalSessionKey } from '../utils/session-identity.util';
 import { normalizeRuntimeState, type RuntimeStateSnapshot } from '../types/device-state.types';
 import {
   hasAuthoritativeSessionIdentity,
+  applyTimestampTrust,
   hasTelemetryFallbackSessionContinuity,
   shouldEnsureSessionForTelemetry,
   shouldRetainSessionHistory,
@@ -936,7 +938,7 @@ const processRawDataRecord = async (
   );
   const sessionBootId = payload.boot_id ?? payload.metadata?.boot_id;
   const payloadCanonicalSessionId = payload.canonical_session_id ?? null;
-  const liveMutationDecision = isReplay
+  const orderingDecision = isReplay
     ? { accept: false, reason: 'offline_replay', watermarkMs: persistedWatermarkMs }
     : shouldAcceptLiveMutation({
         incomingTimestampMs: timestampMs,
@@ -951,6 +953,7 @@ const processRawDataRecord = async (
         cachedLocalSessionKey: previousState?.localSessionKey ?? null,
         persistedWatermarkMs,
       });
+  const liveMutationDecision = applyTimestampTrust(orderingDecision, payload.timestamp_trusted);
   const cachedResolvedSessionId = resolveSessionId(payload.device_id, {
     localSessionKey,
     canonicalSessionId: payloadCanonicalSessionId,
@@ -1102,7 +1105,8 @@ const processRawDataRecord = async (
     resolvedClosingTelemetry;
   const shouldMutateLiveState =
     liveMutationDecision.accept && !shouldAppendHistoricalSessionTelemetry;
-  const shouldPublishDataEvent = isReplay || shouldMutateLiveState || shouldAppendHistoricalSessionTelemetry;
+  const shouldPublishDataEvent =
+    isReplay || shouldMutateLiveState || shouldAppendHistoricalSessionTelemetry || payload.timestamp_trusted === false;
 
   if (shouldAppendHistoricalSessionTelemetry && !isReplay) {
     logger.info(
@@ -1161,9 +1165,51 @@ const processRawDataRecord = async (
     metricsData.uptime = payload.uptime;
   }
 
-  writeDeviceTelemetry(payload.device_id, metricsData, timestampMs).catch((err) => {
-    logger.error({ err, deviceId: payload.device_id, event: 'rawdata_metrics_write_failed' }, 'Telemetry metrics write failed');
-  });
+  let inserted = false;
+  try {
+    inserted = await persistRawDataEventLog({
+      deviceId: payload.device_id,
+      sessionId,
+      messageId,
+      schemaVersion,
+      seqNo,
+      bootId,
+      timestamp: new Date(timestampMs).toISOString(),
+      context: {
+        position_valid: effectiveLatitude != null && effectiveLongitude != null,
+        latitude: effectiveLatitude,
+        longitude: effectiveLongitude,
+        speed: effectiveSpeed,
+        course: effectiveCourse,
+        satellites: normalizedGnss.satellites,
+        vehicle_battery: payload.data.vehicle_battery,
+        device_battery: payload.data.device_battery,
+        imu_accel_delta_mps2: imuAccelDeltaMps2,
+        // Same derivation the Backend listener used when it was the only writer of this row.
+        temperature: toFiniteNumber(normalizedDiagnostics?.signals?.coolant_c) ?? null,
+        error_code: payload.data.error_code,
+        diagnostics: normalizedDiagnostics ?? null,
+        raw_payload: buildSanitizedRawPayload(payload),
+        live_mutation: shouldMutateLiveState,
+        historical_session_append: shouldAppendHistoricalSessionTelemetry,
+        stale_reason: isReplay || shouldRetainStaleSessionTelemetry || payload.timestamp_trusted === false
+          ? liveMutationDecision.reason
+          : null,
+        source: 'mqtt_bridge_rawdata',
+      },
+    });
+  } catch (err) {
+    logger.error({ err, deviceId: payload.device_id, event: 'rawdata_history_persist_failed' }, 'Telemetry history persistence failed');
+    // An accepted replay must not complete until its raw history is durable.
+    if (isReplay) throw err;
+  }
+  if (inserted) {
+    try {
+      await writeDeviceTelemetry(payload.device_id, metricsData, timestampMs);
+    } catch (err) {
+      logger.error({ err, deviceId: payload.device_id, event: 'rawdata_metrics_write_failed' }, 'Telemetry metrics write failed');
+    }
+  }
 
   // 5. Write to VictoriaLogs
   writeDeviceEvent(payload.device_id, 'rawdata', 'Device telemetry received', {
@@ -1326,7 +1372,10 @@ const processRawDataRecord = async (
       runtime_boot_id: metadataBootId,
       live_mutation: shouldMutateLiveState,
       historical_session_append: shouldAppendHistoricalSessionTelemetry,
-      stale_reason: isReplay || shouldRetainStaleSessionTelemetry ? liveMutationDecision.reason : undefined,
+      stale_reason:
+        isReplay || shouldRetainStaleSessionTelemetry || payload.timestamp_trusted === false
+          ? liveMutationDecision.reason
+          : undefined,
       timestamp: new Date(timestampMs).toISOString(),
     };
     if (isReplay) {
