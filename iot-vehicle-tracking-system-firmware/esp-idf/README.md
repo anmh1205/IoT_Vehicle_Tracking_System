@@ -62,7 +62,7 @@ restarts the debounce. A pending request clears at threshold plus
 `CONFIG_IVTS_CUTOFF_HYST_MV` (default 500 mV) before cutoff entry. The app allows
 the session boundary and publish/queue work to drain, then stops the radios and
 enters deep sleep with timer wake only. `CONFIG_IVTS_CUTOFF_WAKE_S` defaults to
-and is capped at 45 s, reserving 15 s for sleep entry, reboot startup and ADC
+45 s and is capped at 45 s, reserving 15 s for sleep entry, reboot startup and ADC
 acquisition within T5's 60 s sample interval. Confirm this budget on hardware. A
 CRC-protected NVS latch survives brownout and reset;
 on timer wake, startup reads the vehicle ADC before modem initialization. It stays

@@ -26,4 +26,4 @@ Board v1 used an ESP32-S3R8 with octal PSRAM. Earlier firmware left GPIO33/35/37
 
 ### Always-on vehicle supply
 
-P1 now receives constant +12 V. The board samples its ADC independently of ignition; IGN OFF does not imply supply removal. On low-voltage cutoff the board uses deep sleep with the timer as its only wake source, with IMU wake disarmed. Timer wake is at most 60 seconds. Boot performs an ADC read before modem/GNSS initialization; ordinary ADC sampling does not require the modem.
+P1 now receives constant +12 V. The board samples its ADC independently of ignition; IGN OFF does not imply supply removal. On low-voltage cutoff the board uses deep sleep with the timer as its only wake source, with IMU wake disarmed. Timer wake is at most 45 seconds; verify the remaining 15-second startup and sampling allowance on hardware. Boot performs an ADC read before modem/GNSS initialization; ordinary ADC sampling does not require the modem.
