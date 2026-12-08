@@ -56,9 +56,12 @@ Tài liệu này áp dụng cho luồng deploy tối giản kiểu IVM26:
   - Bootstrap proxy + SSL via NPM API: `NPM_ADMIN_EMAIL`, `NPM_ADMIN_PASSWORD`
   - Auto reconcile target routes:
     - `thingdock.dev` → `tracking-frontend:4001`
-    - `be.thingdock.dev` → `tracking-backend:4000`
-    - `mqtt.thingdock.dev` (WSS, path `/mqtt`) → `tracking-emqx:8083`
-    - `mqtt.thingdock.dev` (MQTTS, TCP stream passthrough) → `tracking-emqx:8883`
+    - `api.thingdock.dev` → `tracking-backend:4000`
+    - `grafana.thingdock.dev` → `tracking-grafana:4002`
+    - `emqx.thingdock.dev` → `tracking-emqx:18083`
+    - `npm.thingdock.dev` → `tracking-npm:81`
+    - `mqtt.thingdock.dev` (MQTTS, TCP stream passthrough on port 8883) → `tracking-emqx:8883`
+  - The workflow deletes the obsolete proxy hosts `be.thingdock.dev` and `mqtt.thingdock.dev` (HTTP/WSS). A Cloudflare 525 on `be.thingdock.dev` means its DNS record still exists; remove that record instead of re-adding the route.
 
 ## Runtime behavior notes
 - `bootstrap-vps.sh` chỉ tạo `$SERVICE_DIR/.env` khi file chưa tồn tại; khi file đã tồn tại, script sẽ **reconcile** `SERVICE_ENV_CONTENT` theo cơ chế upsert (key đã có sẽ được cập nhật), đồng thời backup file cũ thành `.env.bak`.
