@@ -30,7 +30,10 @@ insert creates a new `(device_id, message_id)` row. The Backend's matching
 event-log insert remains conflict-safe. VictoriaLogs writes still run per
 delivery.
 
-The tracker advances its SD queue on the broker's PUBACK. The Bridge handles
-the batch before returning its own PUBACK to the broker. RAW history still
-travels to the backend on the existing QoS 0 internal data topic, so these
-acknowledgments do not confirm a committed PostgreSQL history row.
+The tracker advances its SD queue on the device-to-broker PUBACK, which is
+independent of the broker-to-Bridge acknowledgment and does not confirm a
+committed history row. For an accepted batch record, the Bridge propagates
+raw history insertion errors so its QoS 1 delivery can be retried; successful
+replays use the unique device/message index to avoid duplicate history rows.
+This depends on broker session retention and redelivery. The backend's internal
+RAW data topic remains QoS 0 and does not provide a durability acknowledgment.
