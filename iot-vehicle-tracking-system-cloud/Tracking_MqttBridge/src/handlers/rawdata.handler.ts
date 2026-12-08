@@ -1165,8 +1165,9 @@ const processRawDataRecord = async (
     metricsData.uptime = payload.uptime;
   }
 
+  let inserted = false;
   try {
-    const inserted = await persistRawDataEventLog({
+    inserted = await persistRawDataEventLog({
       deviceId: payload.device_id,
       sessionId,
       messageId,
@@ -1197,11 +1198,17 @@ const processRawDataRecord = async (
         source: 'mqtt_bridge_rawdata',
       },
     });
-    if (inserted) {
-      await writeDeviceTelemetry(payload.device_id, metricsData, timestampMs);
-    }
   } catch (err) {
     logger.error({ err, deviceId: payload.device_id, event: 'rawdata_history_persist_failed' }, 'Telemetry history persistence failed');
+    // An accepted replay must not complete until its raw history is durable.
+    if (isReplay) throw err;
+  }
+  if (inserted) {
+    try {
+      await writeDeviceTelemetry(payload.device_id, metricsData, timestampMs);
+    } catch (err) {
+      logger.error({ err, deviceId: payload.device_id, event: 'rawdata_metrics_write_failed' }, 'Telemetry metrics write failed');
+    }
   }
 
   // 5. Write to VictoriaLogs
