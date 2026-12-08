@@ -42,8 +42,6 @@ void app_telemetry_refresh(uint64_t now_ms)
 
 const ivts_telemetry_t *app_telemetry_view(void) { return &s_snapshot; }
 
-void app_telemetry_consume_imu_peak(void) { s_snapshot.imu_accel_delta_mmps2 = 0; }
-
 void app_telemetry_set_device(ivts_device_state_t d, ivts_sleep_mode_t m)
 {
     s_snapshot.device_state = d;
@@ -88,8 +86,8 @@ static void on_power_sample(const ivts_event_t *ev)
     s_snapshot.device_mv = ev->u.power.device_mv;
 }
 
-/** @brief Keep only the last serviced motion interrupt's observed delta, including zero. */
-static void on_motion(const ivts_event_t *ev) { s_snapshot.imu_accel_delta_mmps2 = ev->u.motion_irq.imu_delta_mmps2; }
+/** @brief Motion interrupts update motion state; acceleration deltas come from periodic board sampling. */
+static void on_motion(const ivts_event_t *ev) { (void)ev; }
 
 /** @brief Copy the OBD measurement and its source timestamp into the app snapshot. */
 static void on_obd_sample(const ivts_event_t *ev)
@@ -207,9 +205,10 @@ void app_record_capture(ivts_record_t *r)
     r->vehicle = (uint8_t)t->vehicle;
     r->device = (uint8_t)t->device_state;
     r->sleep = (uint8_t)t->sleep_mode;
-    r->imu_delta_mmps2 = t->imu_accel_delta_mmps2;
     if (t->ignition == IVTS_IGN_ON && app_device_tracking_enabled())
     {
         r->session = *app_session_active_id();
     }
+    r->imu_delta_mmps2 = board_imu_delta_take();
+    s_snapshot.imu_accel_delta_mmps2 = r->imu_delta_mmps2;
 }

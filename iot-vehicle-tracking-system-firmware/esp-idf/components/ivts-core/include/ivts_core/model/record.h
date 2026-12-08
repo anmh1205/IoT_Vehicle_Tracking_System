@@ -36,7 +36,7 @@ typedef struct
     uint8_t vehicle; /**< ivts_vehicle_t. */
     uint64_t captured_unix_ms; /**< Trusted sample time in Unix milliseconds. Zero means unavailable. */
     uint32_t uptime_ms; /**< Monotonic sample time in milliseconds. */
-    uint32_t imu_delta_mmps2; /**< Captured last motion interrupt's observed peak delta in mm/s^2, or zero. */
+    uint32_t imu_delta_mmps2; /**< Maximum 25 Hz sample-to-sample acceleration delta since the previous RAW record. */
     ivts_session_id_t session; /**< Session identity at capture, with local_key zero when absent. */
     uint8_t device; /**< ivts_device_state_t. */
     uint8_t sleep; /**< ivts_sleep_mode_t. */

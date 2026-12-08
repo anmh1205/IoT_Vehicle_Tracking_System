@@ -72,6 +72,7 @@ static bool s_delay_modem_stop; /**< Keep modem shutdown pending until the scena
 static uint64_t s_modem_stop_requested_at_ms;
 static unsigned s_modem_link_enables;
 static unsigned s_led_updates;
+static uint32_t s_imu_delta_peak_mmps2;
 static unsigned s_led_updates_at_stop;
 static fixture_message_t s_messages[CAPACITY];
 static size_t s_message_count;
@@ -241,6 +242,12 @@ ivts_err_t board_time_set(uint64_t unix_ms)
 }
 bool board_usb_is_connected(void) { return s_usb_connected; }
 bool board_imu_ok(void) { return true; }
+uint32_t board_imu_delta_take(void)
+{
+    uint32_t peak = s_imu_delta_peak_mmps2;
+    s_imu_delta_peak_mmps2 = 0u;
+    return peak;
+}
 bool board_motion_deep_wake_capable(void) { return false; }
 ivts_err_t board_set_auto_light_sleep(bool enabled)
 {
@@ -1401,35 +1408,32 @@ static void imu_interrupt_capture(void)
     app_start();
     ivts_event_t power = {
         .type = IVTS_EV_POWER_SAMPLE,
-        .u.power = {.vehicle_mv = 12000u, .device_mv = 4200u, .imu_delta_mmps2 = 9999u},
+        .u.power = {.vehicle_mv = 12000u, .device_mv = 4200u},
     };
-    ivts_event_t motion = {.type = IVTS_EV_MOTION_IRQ, .u.motion_irq = {.imu_delta_mmps2 = 3250u}};
+    ivts_event_t motion = {.type = IVTS_EV_MOTION_IRQ};
     ivts_record_t record;
     app_telemetry_on_event(&power);
     app_record_capture(&record);
     assert(record.imu_delta_mmps2 == 0u && record.vehicle_mv == 12000u && record.device_mv == 4200u);
     app_telemetry_on_event(&motion);
     app_telemetry_on_event(&power);
+    s_imu_delta_peak_mmps2 = 3250u;
     app_record_capture(&record);
     assert(record.imu_delta_mmps2 == 3250u);
-    motion.u.motion_irq.imu_delta_mmps2 = 1250u;
     app_telemetry_on_event(&motion);
+    s_imu_delta_peak_mmps2 = 3250u; /* The board keeps the interval maximum; capture copies it unchanged. */
     app_record_capture(&record);
-    assert(record.imu_delta_mmps2 == 1250u); /* The latest interrupt replaces an older larger observation. */
-    app_telemetry_consume_imu_peak();
+    assert(record.imu_delta_mmps2 == 3250u);
     app_telemetry_on_event(&power);
-    assert(app_telemetry_view()->imu_accel_delta_mmps2 == 0u);
+    assert(app_telemetry_view()->imu_accel_delta_mmps2 == 3250u);
 
     const ivts_msg_meta_t meta = {.device_id = "fleet-tracker"};
     char json[IVTS_PAYLOAD_MAX];
     assert(ivts_payload_rawdata(&meta, &record, app_telemetry_view(), json, sizeof json, NULL) == IVTS_OK);
-    assert(strstr(json, "\"imu_accel_delta_mps2\":1.250") != NULL);
+    assert(strstr(json, "\"imu_accel_delta_mps2\":3.250") != NULL);
     assert(ivts_payload_rawdata(&meta, &record, NULL, json, sizeof json, NULL) == IVTS_OK);
-    assert(strstr(json, "\"imu_accel_delta_mps2\":1.250") != NULL);
+    assert(strstr(json, "\"imu_accel_delta_mps2\":3.250") != NULL);
 
-    app_telemetry_on_event(&motion);
-    motion.u.motion_irq.imu_delta_mmps2 = 0u; /* Missing/failed/stale baseline also replaces the old value. */
-    app_telemetry_on_event(&motion);
     app_record_capture(&record);
     assert(record.imu_delta_mmps2 == 0u);
     assert(ivts_payload_rawdata(&meta, &record, app_telemetry_view(), json, sizeof json, NULL) == IVTS_OK);
@@ -1644,8 +1648,7 @@ static void fake_sleep(unsigned tick)
             assert(app_telemetry_view()->device_state == IVTS_DEV_SLEEPING);
             assert(app_telemetry_view()->sleep_mode == IVTS_SLEEP_FAKE && s_modem_link_enables == 1u);
             s_now_ms += 5000u;
-            post((ivts_event_t){.type = IVTS_EV_MOTION_IRQ,
-                                .u.motion_irq = {.seq = 1u, .pin_level = 0u, .imu_delta_mmps2 = 100u}});
+            post((ivts_event_t){.type = IVTS_EV_MOTION_IRQ, .u.motion_irq = {.seq = 1u, .pin_level = 0u}});
             break;
         }
         if (!motion && !abort)

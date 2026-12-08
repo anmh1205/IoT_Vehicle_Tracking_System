@@ -73,30 +73,12 @@ ivts_err_t board_init(const board_cfg_t *cfg)
     {
         return board_err(button_error);
     }
-    /*
-     * GPIO33/35/37 have no pulls at reset (ESP32-S3 datasheet, Table 2-1). Explicitly keep outputs
-     * and interrupts disabled on these unused R8-conflicting nets. CTS and INT2 are peripheral outputs;
-     * RESET is active low with a SIM7600 internal pull-up, so never drive GPIO35 or add a pull-down.
-     * gpio_reset_pin() is unsuitable: IDF enables a pull-up. PWRKEY and RTS are left to their owners.
-     */
-    const gpio_config_t unused = {
-        .pin_bit_mask = (1ULL << BOARD_PIN_MODEM_CTS) | (1ULL << BOARD_PIN_MODEM_RESET) | (1ULL << BOARD_PIN_IMU_INT2),
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-    esp_err_t e = gpio_config(&unused);
-    if (e != ESP_OK)
-    {
-        return board_err(e);
-    }
     gpio_config_t led = {.pin_bit_mask = 1ULL << BOARD_PIN_LED, .mode = GPIO_MODE_OUTPUT};
     s_led_ok = gpio_config(&led) == ESP_OK;
     board_led_set(false);
 
     board_task_configure(cfg);
-    e = board_i2c_init();
+    esp_err_t e = board_i2c_init();
     if (e != ESP_OK)
     {
         return board_err(e);

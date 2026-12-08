@@ -115,10 +115,10 @@ jobs:
       matrix:
         include:
           - project: esp-idf
-            idf: v5.5.3
+            idf: v6.1
             portal: false
           - project: esp-idf
-            idf: v5.5.3
+            idf: v6.1
             portal: true
           - project: esp-idf-legacy
             idf: v5.4.1
