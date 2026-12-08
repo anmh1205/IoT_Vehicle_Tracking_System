@@ -46,6 +46,24 @@ interface ActiveAlertMessageRow {
   message: string | null;
 }
 
+export interface PendingSupersededSessionEnd {
+  sessionId: number;
+  deviceId: string;
+  occurredAt: Date | string;
+  attemptCount: number;
+  claimToken: string;
+}
+
+export interface SupersededSessionEndScope {
+  deviceId: string;
+}
+
+export interface PendingSupersededSessionEndState {
+  sessionId: number;
+  nextAttemptAt: Date | string;
+  claimUntil: Date | string | null;
+}
+
 const toIsoTimestamp = (timestampMs: number) => new Date(timestampMs).toISOString();
 const TRANSIENT_HEARTBEAT_SESSION_MAX_RUNTIME_SECONDS = 120;
 const TRANSIENT_HEARTBEAT_SESSION_MAX_DATA_POINTS = 1;
@@ -75,7 +93,7 @@ export const validateDevice = async (
     return await findAuthenticatedDevice(deviceId, authToken);
   } catch (err) {
     logger.error({ err, deviceId, event: 'validate_device_failed' }, 'Validate device failed');
-    return null;
+    throw err;
   }
 };
 /**
@@ -238,6 +256,19 @@ export const ensureDeviceSession = async (
         retiredSessionIds.add(row.id);
         retiredRuntimeSeconds += Math.max(toInt(row.runtime_seconds), 0);
       });
+
+      if (retiredSessionIds.size > 0) {
+        await client.query(
+          `INSERT INTO device_session_lifecycle_outbox (
+             session_id, device_id, occurred_at
+           )
+           SELECT id, $1, $2::timestamptz
+           FROM device_sessions
+           WHERE id = ANY($3::bigint[])
+           ON CONFLICT (session_id) DO NOTHING`,
+          [deviceId, serverOccurredAt, Array.from(retiredSessionIds)],
+        );
+      }
 
       if (retiredRuntimeSeconds > 0) {
         await client.query(
@@ -445,6 +476,113 @@ export const ensureDeviceSession = async (
   } finally {
     client.release();
   }
+};
+
+/**
+ * Claim a small due batch. The claim lease allows another Bridge process (or a
+ * restarted process) to recover work if a publisher exits before recording it.
+ */
+export const claimPendingSupersededSessionEnds = async (
+  claimToken: string,
+  limit = 50,
+  scope?: SupersededSessionEndScope,
+): Promise<PendingSupersededSessionEnd[]> => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const claimed = await client.query<{
+      session_id: number;
+      device_id: string;
+      occurred_at: Date | string;
+      attempt_count: number;
+    }>(
+      `WITH due AS (
+         SELECT session_id
+         FROM device_session_lifecycle_outbox
+         WHERE published_at IS NULL
+           AND next_attempt_at <= NOW()
+           AND (claim_until IS NULL OR claim_until <= NOW())
+           AND ($3::varchar IS NULL OR device_id = $3)
+         ORDER BY created_at, session_id
+         LIMIT $1
+         FOR UPDATE SKIP LOCKED
+       )
+       UPDATE device_session_lifecycle_outbox AS outbox
+       SET claim_token = $2,
+           claim_until = NOW() + INTERVAL '30 seconds',
+           attempt_count = attempt_count + 1
+       FROM due
+       WHERE outbox.session_id = due.session_id
+       RETURNING outbox.session_id, outbox.device_id, outbox.occurred_at,
+                 outbox.attempt_count`,
+      [limit, claimToken, scope?.deviceId ?? null],
+    );
+    await client.query('COMMIT');
+    return claimed.rows.map((row) => ({
+      sessionId: row.session_id,
+      deviceId: row.device_id,
+      occurredAt: row.occurred_at,
+      attemptCount: row.attempt_count,
+      claimToken,
+    }));
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
+/** Read all outstanding closures that must precede a replacement session. */
+export const findPendingSupersededSessionEnds = async (
+  scope: SupersededSessionEndScope,
+): Promise<PendingSupersededSessionEndState[]> => {
+  const pending = await pool.query<{
+    session_id: number;
+    next_attempt_at: Date | string;
+    claim_until: Date | string | null;
+  }>(
+    `SELECT session_id, next_attempt_at, claim_until
+     FROM device_session_lifecycle_outbox
+     WHERE device_id = $1
+       AND published_at IS NULL
+     ORDER BY created_at, session_id`,
+    [scope.deviceId],
+  );
+  return pending.rows.map((row) => ({
+    sessionId: row.session_id,
+    nextAttemptAt: row.next_attempt_at,
+    claimUntil: row.claim_until,
+  }));
+};
+
+export const markSupersededSessionEndPublished = async (
+  sessionId: number,
+  claimToken: string,
+): Promise<void> => {
+  await pool.query(
+    `UPDATE device_session_lifecycle_outbox
+     SET published_at = NOW(), claim_token = NULL, claim_until = NULL, last_error = NULL
+     WHERE session_id = $1 AND claim_token = $2 AND published_at IS NULL`,
+    [sessionId, claimToken],
+  );
+};
+
+export const markSupersededSessionEndFailed = async (
+  sessionId: number,
+  claimToken: string,
+  attemptCount: number,
+  error: string,
+): Promise<void> => {
+  await pool.query(
+    `UPDATE device_session_lifecycle_outbox
+     SET next_attempt_at = NOW() + make_interval(secs => LEAST(300, power(2, LEAST($3, 8))::int)),
+         claim_token = NULL,
+         claim_until = NULL,
+         last_error = LEFT($4, 1000)
+     WHERE session_id = $1 AND claim_token = $2 AND published_at IS NULL`,
+    [sessionId, claimToken, attemptCount, error],
+  );
 };
 
 export const ensureHistoricalDeviceSession = async (
