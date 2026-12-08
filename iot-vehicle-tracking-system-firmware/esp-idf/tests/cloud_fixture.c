@@ -176,7 +176,7 @@ int main(void)
         .motion = IVTS_MOTION_MOVING,
         .vehicle = IVTS_VEH_MOVING_ON,
         .device_state = IVTS_DEV_ACTIVE,
-        .imu_accel_delta_mmps2 = 9999u, /* A live view must not replace the captured interrupt observation. */
+        .imu_accel_delta_mmps2 = 9999u, /* A live view cannot replace the captured interval peak. */
         .obd_ble_connected = true,
         .obd_elm_ready = true,
         .obd_ecu_state = IVTS_ECU_LIVE,

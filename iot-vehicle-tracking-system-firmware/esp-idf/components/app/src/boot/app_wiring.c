@@ -115,6 +115,7 @@ bool app_wiring_init_modem(ivts_sink_t sink, ivts_config_t *config, bool provisi
         .pin_pwrkey = BOARD_PIN_MODEM_PWRKEY,
         .pin_reset = BOARD_PIN_MODEM_RESET,
         .pwrkey_inverted = BOARD_MODEM_PWRKEY_INVERTED,
+        .reset_inverted = BOARD_MODEM_RESET_INVERTED,
         .baud = BOARD_MODEM_BAUD,
         .mqtt_port = config->mqtt_port,
         .use_tls = config->mqtt_port == 8883u || (provisioned && strcmp(config->mqtt_host, "mqtt.thingdock.dev") == 0),

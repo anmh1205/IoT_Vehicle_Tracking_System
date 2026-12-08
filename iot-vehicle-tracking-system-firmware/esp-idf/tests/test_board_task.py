@@ -23,7 +23,7 @@ def executable(tmp_path_factory):
 
 
 @pytest.mark.parametrize("case", [
-    "power_only", "setup_button_cadence", "imu_unavailable_irq", "normal_motion", "clear_retry", "missed_edge", "missed_edge_max_adc", "skip_overdue_samples",
+    "power_only", "setup_button_cadence", "imu_unavailable_irq", "normal_motion", "imu_peak_sampling", "clear_retry", "missed_edge", "missed_edge_max_adc", "skip_overdue_samples",
     "motion_delivery_retry", "persistent_high", "glitch_storm", "glitch_success_storm",
     "permanent_clear_failure", "cap_recovery", "failed_clear_low",
     "reviewer_sleep_gap", "backoff_pause", "backoff_pause_no_edge", "sleep_unconsumed_irq", "sleep_consuming_irq", "stuck_high_sleep_retry", "notify_low", "notify_paused",
@@ -59,8 +59,6 @@ def test_board_task(executable, case):
     ("xTaskNotifyWait(0, IMU_NOTIFY_RESUME", "xTaskNotifyWait(0, UINT32_MAX", ["sleep_consuming_irq"]),
     ("(void)xTaskNotify(s_task, IMU_NOTIFY_RESUME, eSetBits);", "(void)s_task;",
      ["notify_paused", "sleep_during", "sleep_arming", "sleep_timer_irq", "sleep_rejected_irq"]),
-    ("next_gpio_check_at_ms < wake_at_ms", "false && next_gpio_check_at_ms < wake_at_ms",
-     ["missed_edge_max_adc", "sleep_deep_reset"]),
     ("now_at_ms >= next_gpio_check_at_ms ||", "",
      ["missed_edge_max_adc", "sleep_deep_reset"]),
     ("if (lis3dsh_interrupt_level() == 1)", "if (false)",

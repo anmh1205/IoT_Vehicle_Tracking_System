@@ -109,7 +109,6 @@ void app_messages_publish_live_record(void)
     ivts_record_t r;
     app_messages_count_raw_capture(app_now());
     app_record_capture(&r);
-    app_telemetry_consume_imu_peak();
     ivts_msg_meta_t m = {.device_id = app_device_config()->device_id, .auth_token = app_device_config()->auth_token};
     ivts_err_t error = ivts_payload_rawdata(&m, &r, app_telemetry_view(), s_buf, sizeof s_buf, &len);
     if (!app_session_has_unsent_boundary() && !storage_queue_has_unflushed_push() && storage_queue_count() == 0u &&
@@ -263,7 +262,6 @@ bool app_messages_publish_location(void)
 
     ivts_record_t record;
     app_record_capture(&record);
-    app_telemetry_consume_imu_peak();
     if (!record.gnss.fix_valid)
     {
         return false;

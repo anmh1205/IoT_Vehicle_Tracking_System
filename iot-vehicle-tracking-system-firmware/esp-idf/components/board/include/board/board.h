@@ -50,6 +50,8 @@ ivts_err_t board_init(const board_cfg_t *cfg);
  * @note Context: Task context after startup. Non-blocking.
  */
 bool board_imu_ok(void);
+/** @brief Return and clear the maximum 25 Hz IMU sample delta since the previous RAW capture. */
+uint32_t board_imu_delta_take(void);
 /**
  * @brief Report whether the DS3231M is available.
  * @retval true The RTC responds to probing and attaches to the bus.
