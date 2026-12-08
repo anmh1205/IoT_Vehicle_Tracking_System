@@ -21,7 +21,7 @@
 #define CONFIG_IVTS_CUTOFF_THRESHOLD_MV 12000 /**< Test-only low-voltage cutoff setting. */
 #define CONFIG_IVTS_CUTOFF_HYST_MV 500 /**< Test-only cutoff hysteresis setting. */
 #define CONFIG_IVTS_CUTOFF_DEBOUNCE_S 30 /**< Test-only cutoff debounce setting. */
-#define CONFIG_IVTS_CUTOFF_WAKE_S 60 /**< Test-only cutoff timer period. */
+#define CONFIG_IVTS_CUTOFF_WAKE_S 45 /**< Test-only cutoff timer period. */
 #define CONFIG_IVTS_IMU_THRESHOLD 8 /**< Test-only application setting used by host fixtures. */
 #define CONFIG_IVTS_GNSS_PERIOD_S 1 /**< Test-only application setting used by host fixtures. */
 #define CONFIG_IVTS_MODEM_RETAIN_MAX_SLEEP_S 300 /**< Test-only application setting used by host fixtures. */

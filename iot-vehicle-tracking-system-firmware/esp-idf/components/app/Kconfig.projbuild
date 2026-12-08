@@ -114,10 +114,11 @@ menu "IVTS"
             for this duration before requesting cutoff.
     config IVTS_CUTOFF_WAKE_S
         int "Low-voltage cutoff recheck period (s)"
-        range 1 60
-        default 60
+        range 1 45
+        default 45
         help
-            Timer-only deep-sleep interval while cutoff is active. Must not exceed 60 s.
+            Timer-only deep-sleep interval while cutoff is active. The 45 s maximum reserves 15 s of
+            the T5 60 s sample interval for sleep entry, reboot startup and ADC acquisition.
     config IVTS_IMU_THRESHOLD
         int "Ngưỡng THRS1_1 của LIS3DSH (đơn vị thô)"
         range 1 255

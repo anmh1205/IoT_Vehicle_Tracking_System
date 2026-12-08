@@ -13,6 +13,7 @@
 #include "ivts_core/fsm/fsm.h"
 #include "ivts_core/fsm/cutoff.h"
 #include "ivts_core/fsm/axes.h"
+#include "sdkconfig.h"
 
 static bool s_connected; /**< Single-threaded mock SOF connection result. */
 static uint64_t s_now_ms; /**< Single-threaded monotonic test clock. */
@@ -101,7 +102,7 @@ static void check_cutoff(void)
 {
     ivts_cutoff_t cutoff = {0};
     ivts_fsm_t fsm = {.state = IVTS_ST_PARKED};
-    ivts_fsm_cfg_t cfg = {.cutoff_wake_s = 60u, .heartbeat_s = 120u};
+    ivts_fsm_cfg_t cfg = {.cutoff_wake_s = CONFIG_IVTS_CUTOFF_WAKE_S, .heartbeat_s = 120u};
     ivts_fsm_in_t in = {
         .now = 1u, .ignition = IVTS_IGN_OFF, .publish_idle = true, .cutoff_requested = true, .usb_connected = true};
     ivts_fsm_out_t out;
@@ -150,7 +151,7 @@ static void check_cutoff(void)
 
     ivts_fsm_step(&fsm, &cfg, &in, &out);
     assert(fsm.state == IVTS_ST_SLEEP && out.sleep_mode == IVTS_SLEEP_DEEP);
-    assert(out.sleep_s == 60u && out.sleep_s <= 60u && !out.sleep_arm_motion);
+    assert(out.sleep_s == CONFIG_IVTS_CUTOFF_WAKE_S && out.sleep_s <= 45u && !out.sleep_arm_motion);
     assert((out.actions & (IVTS_ACT_CUTOFF | IVTS_ACT_SLEEP)) == (IVTS_ACT_CUTOFF | IVTS_ACT_SLEEP));
 
     fsm = (ivts_fsm_t){.state = IVTS_ST_HEARTBEAT};
