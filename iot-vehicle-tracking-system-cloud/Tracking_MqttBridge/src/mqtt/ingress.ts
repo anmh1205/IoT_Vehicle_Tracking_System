@@ -29,6 +29,7 @@ export const installBridgeIngress = (
       return;
     }
 
+    const stream = client.stream;
     void work.then(
       () => {
         pending.delete(packet as object);
@@ -36,6 +37,9 @@ export const installBridgeIngress = (
       },
       (error) => {
         pending.delete(packet as object);
+        // MQTT.js does not send PUBACK on a handler error, but leaves the
+        // connection open. Close it so the persistent session can redeliver.
+        if (client.stream === stream) stream?.destroy();
         callback(error instanceof Error ? error : new Error(String(error)));
       },
     );

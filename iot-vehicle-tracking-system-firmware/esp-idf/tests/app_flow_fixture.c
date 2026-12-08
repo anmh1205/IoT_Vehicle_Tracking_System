@@ -72,6 +72,7 @@ static bool s_delay_modem_stop; /**< Keep modem shutdown pending until the scena
 static uint64_t s_modem_stop_requested_at_ms;
 static unsigned s_modem_link_enables;
 static unsigned s_led_updates;
+static uint32_t s_imu_delta_peak_mmps2;
 static unsigned s_led_updates_at_stop;
 static fixture_message_t s_messages[CAPACITY];
 static size_t s_message_count;
@@ -137,6 +138,8 @@ static unsigned s_boot_id_attempts;
 static unsigned s_boot_id_saves;
 static bool s_boot_id_read_fails;
 static bool s_boot_id_save_fails;
+static bool s_cutoff_latched;
+static unsigned s_deep_sleep_calls; /**< Deep sleep requests, used only by low-voltage cutoff. */
 
 /** @brief Leave the captured app task through the scenario's saved jump target. */
 static _Noreturn void finish(void) { longjmp(s_task_exit, 1); }
@@ -240,7 +243,19 @@ ivts_err_t board_time_set(uint64_t unix_ms)
     return IVTS_OK;
 }
 bool board_usb_is_connected(void) { return s_usb_connected; }
+ivts_err_t board_power_read(uint16_t *vehicle_mv, uint16_t *device_mv)
+{
+    *vehicle_mv = 14000u;
+    *device_mv = 3900u;
+    return IVTS_OK;
+}
 bool board_imu_ok(void) { return true; }
+uint32_t board_imu_delta_take(void)
+{
+    uint32_t peak = s_imu_delta_peak_mmps2;
+    s_imu_delta_peak_mmps2 = 0u;
+    return peak;
+}
 bool board_motion_deep_wake_capable(void) { return false; }
 ivts_err_t board_set_auto_light_sleep(bool enabled)
 {
@@ -259,7 +274,16 @@ const char *board_wake_name(board_wake_t reason)
 }
 board_wake_t board_sleep(const board_sleep_req_t *req)
 {
-    assert(!req->deep && req->arm_imu);
+    if (req->deep)
+    {
+        assert(!req->arm_imu && req->seconds <= 60u);
+        assert(s_cutoff_latched); /* The latch must be durable before the board loses RAM state. */
+        s_deep_sleep_calls++;
+    }
+    else
+    {
+        assert(req->arm_imu);
+    }
     assert(req->motion_seq == s_expected_motion_seq);
     s_sleep_calls++;
     return BOARD_WAKE_TIMER;
@@ -402,6 +426,16 @@ ivts_err_t storage_boot_id_save(uint32_t boot_id)
         return IVTS_ERR_IO;
     }
     s_last_boot_id = boot_id;
+    return IVTS_OK;
+}
+ivts_err_t storage_cutoff_load(bool *active)
+{
+    *active = s_cutoff_latched;
+    return IVTS_OK;
+}
+ivts_err_t storage_cutoff_save(bool active)
+{
+    s_cutoff_latched = active;
     return IVTS_OK;
 }
 bool storage_queue_boot_watermark(uint32_t *out)
@@ -1401,35 +1435,32 @@ static void imu_interrupt_capture(void)
     app_start();
     ivts_event_t power = {
         .type = IVTS_EV_POWER_SAMPLE,
-        .u.power = {.vehicle_mv = 12000u, .device_mv = 4200u, .imu_delta_mmps2 = 9999u},
+        .u.power = {.vehicle_mv = 12000u, .device_mv = 4200u},
     };
-    ivts_event_t motion = {.type = IVTS_EV_MOTION_IRQ, .u.motion_irq = {.imu_delta_mmps2 = 3250u}};
+    ivts_event_t motion = {.type = IVTS_EV_MOTION_IRQ};
     ivts_record_t record;
     app_telemetry_on_event(&power);
     app_record_capture(&record);
     assert(record.imu_delta_mmps2 == 0u && record.vehicle_mv == 12000u && record.device_mv == 4200u);
     app_telemetry_on_event(&motion);
     app_telemetry_on_event(&power);
+    s_imu_delta_peak_mmps2 = 3250u;
     app_record_capture(&record);
     assert(record.imu_delta_mmps2 == 3250u);
-    motion.u.motion_irq.imu_delta_mmps2 = 1250u;
     app_telemetry_on_event(&motion);
+    s_imu_delta_peak_mmps2 = 3250u; /* The board keeps the interval maximum; capture copies it unchanged. */
     app_record_capture(&record);
-    assert(record.imu_delta_mmps2 == 1250u); /* The latest interrupt replaces an older larger observation. */
-    app_telemetry_consume_imu_peak();
+    assert(record.imu_delta_mmps2 == 3250u);
     app_telemetry_on_event(&power);
-    assert(app_telemetry_view()->imu_accel_delta_mmps2 == 0u);
+    assert(app_telemetry_view()->imu_accel_delta_mmps2 == 3250u);
 
     const ivts_msg_meta_t meta = {.device_id = "fleet-tracker"};
     char json[IVTS_PAYLOAD_MAX];
     assert(ivts_payload_rawdata(&meta, &record, app_telemetry_view(), json, sizeof json, NULL) == IVTS_OK);
-    assert(strstr(json, "\"imu_accel_delta_mps2\":1.250") != NULL);
+    assert(strstr(json, "\"imu_accel_delta_mps2\":3.250") != NULL);
     assert(ivts_payload_rawdata(&meta, &record, NULL, json, sizeof json, NULL) == IVTS_OK);
-    assert(strstr(json, "\"imu_accel_delta_mps2\":1.250") != NULL);
+    assert(strstr(json, "\"imu_accel_delta_mps2\":3.250") != NULL);
 
-    app_telemetry_on_event(&motion);
-    motion.u.motion_irq.imu_delta_mmps2 = 0u; /* Missing/failed/stale baseline also replaces the old value. */
-    app_telemetry_on_event(&motion);
     app_record_capture(&record);
     assert(record.imu_delta_mmps2 == 0u);
     assert(ivts_payload_rawdata(&meta, &record, app_telemetry_view(), json, sizeof json, NULL) == IVTS_OK);
@@ -1540,6 +1571,64 @@ static void sleep_blocked(unsigned tick)
     }
 }
 
+/** @brief Post an engine-off vehicle supply sample in millivolts. */
+static void vehicle_sample(uint16_t vehicle_mv)
+{
+    ivts_event_t event = {.type = IVTS_EV_POWER_SAMPLE};
+    event.u.power.vehicle_mv = vehicle_mv;
+    event.u.power.device_mv = 4200u;
+    post(event);
+}
+
+/** @brief Sustained low voltage enters cutoff; a cranking dip does not; ignition ON leaves cutoff. */
+static void low_voltage(unsigned tick)
+{
+    bool dip = strcmp(s_case_name, "low_voltage_cranking_dip") == 0;
+    switch (tick)
+    {
+    case 1:
+        s_now_ms = 1000u;
+        vehicle_sample(11500u);
+        break;
+    case 2:
+        s_now_ms = 4000u;
+        vehicle_sample(dip ? 9500u : 11500u); /* A three-second cranking dip, or continued low supply. */
+        break;
+    case 3:
+        s_now_ms = dip ? 5000u : 30999u;
+        vehicle_sample(dip ? 12600u : 11500u); /* Recovery restarts the debounce; 1 ms short of 30 s does not. */
+        break;
+    case 4:
+        assert(s_deep_sleep_calls == 0u && !s_cutoff_latched);
+        s_now_ms = dip ? 34000u : 31000u;
+        vehicle_sample(11500u); /* Dip case: low supply resumes and its debounce restarts here. */
+        break;
+    case 7:
+        if (dip)
+        {
+            assert(s_deep_sleep_calls == 0u && !s_cutoff_latched);
+            finish();
+        }
+        break;
+    case 8:
+        /* The latch is saved before deep sleep. A rejected or returning cutoff sleep keeps the modem
+         * offline: only the earlier ordinary parked wake re-enabled the link. */
+        assert(s_deep_sleep_calls >= 1u && s_cutoff_latched && s_modem_link_enables == 2u);
+        s_now_ms += 1000u;
+        power_sample(true);
+        break;
+    case 10:
+        s_now_ms += 1600u;
+        power_sample(true); /* Held above the ignition threshold. */
+        break;
+    case 14:
+        assert(!s_cutoff_latched && s_modem_link_enables == 3u);
+        finish();
+    default:
+        break;
+    }
+}
+
 /** @brief Inject timeout or motion while the app waits for the modem to stop. */
 static void sleep_radio_shutdown(unsigned tick)
 {
@@ -1644,8 +1733,7 @@ static void fake_sleep(unsigned tick)
             assert(app_telemetry_view()->device_state == IVTS_DEV_SLEEPING);
             assert(app_telemetry_view()->sleep_mode == IVTS_SLEEP_FAKE && s_modem_link_enables == 1u);
             s_now_ms += 5000u;
-            post((ivts_event_t){.type = IVTS_EV_MOTION_IRQ,
-                                .u.motion_irq = {.seq = 1u, .pin_level = 0u, .imu_delta_mmps2 = 100u}});
+            post((ivts_event_t){.type = IVTS_EV_MOTION_IRQ, .u.motion_irq = {.seq = 1u, .pin_level = 0u}});
             break;
         }
         if (!motion && !abort)
@@ -1919,6 +2007,12 @@ static void seed_scenario(const char *name)
     {
         s_before_tick = fake_sleep;
         s_delay_modem_stop = true;
+        s_ack_automatically = true;
+        return;
+    }
+    if (strncmp(name, "low_voltage_", 12u) == 0)
+    {
+        s_before_tick = low_voltage;
         s_ack_automatically = true;
         return;
     }

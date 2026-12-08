@@ -37,3 +37,27 @@ raw history insertion errors so its QoS 1 delivery can be retried; successful
 replays use the unique device/message index to avoid duplicate history rows.
 This depends on broker session retention and redelivery. The backend's internal
 RAW data topic remains QoS 0 and does not provide a durability acknowledgment.
+
+## Superseded session closure
+
+When a new session retires an older running session, the Bridge inserts a
+`device_session_lifecycle_outbox` row in the same PostgreSQL transaction as the
+retirement. Before publishing a replacement start, its handler drains every
+pending closure for that device, in batches of at most 50. Session IDs do not
+always encode retirement lineage when an existing identity is reused. The gate
+tries three bounded sweeps; if a lease, retry backoff, or database failure keeps
+a closure pending, the QoS1 handler fails without PUBACK and the persistent
+broker session redelivers on reconnect. A replayed start with no in-memory
+retired IDs still observes the durable barrier.
+A restart recovery pass also runs before the persistent device MQTT subscription
+resumes, and a five-second worker retries pending rows. Publish failures use
+capped exponential backoff (up to five minutes); rows remain durable until the
+internal session event receives its MQTT PUBACK.
+
+Delivery is at least once: a process can lose its database update after the
+broker accepted the publish. Retries therefore use the stable message ID
+`superseded-session:<session_id>`. Backend auto-trip reconciliation also ignores
+an end boundary after that deterministic device/session trip is already
+completed, so an ambiguous publish cannot complete the trip twice. Apply
+`Tracking_PostgreSQL/init/31-superseded-session-lifecycle-outbox.sql` before
+deploying this Bridge version.

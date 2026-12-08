@@ -7,12 +7,15 @@
  * The FSM chooses the actions and adapters own hardware I/O.
  */
 #include "runtime/runtime.h"
+#include "app_internal.h"
 #include "command/command.h"
 #include "device/device.h"
 #include "obd/obd.h"
 #include "power/power.h"
 #include "publish/publish.h"
 #include "config/config_portal.h"
+#include "storage/nvs_store.h"
+#include "platform/log.h"
 
 void app_fsm_actions_execute(const ivts_fsm_out_t *o, ivts_fsm_t *fsm, ivts_axes_t *axes,
                              const ivts_axes_cfg_t *axes_cfg)
@@ -39,6 +42,14 @@ void app_fsm_actions_execute(const ivts_fsm_out_t *o, ivts_fsm_t *fsm, ivts_axes
     }
     if (o->actions & IVTS_ACT_SLEEP)
     {
+        if ((o->actions & IVTS_ACT_CUTOFF) != 0u && storage_cutoff_save(true) != IVTS_OK)
+        {
+            IVTS_LOGE("app", "cutoff latch result=fail action=keep_awake");
+            fsm->state = IVTS_ST_PARKED;
+            fsm->sleep_mode = IVTS_SLEEP_NONE;
+            fsm->entered_ms = app_now();
+            return;
+        }
         app_sleep_enter(o, fsm, axes, axes_cfg);
         return;
     }

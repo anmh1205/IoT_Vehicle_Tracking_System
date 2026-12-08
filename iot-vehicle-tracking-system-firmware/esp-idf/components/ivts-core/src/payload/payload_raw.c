@@ -147,7 +147,7 @@ ivts_err_t ivts_payload_rawdata(const ivts_msg_meta_t *m, const ivts_record_t *r
     ivts_jw_uint(&w, "uptime", r->uptime_ms);
     ivts_payload_write_session(&w, &r->session);
     ivts_jw_obj_begin(&w, "data");
-    /* Preserve the captured interrupt observation (or zero) on live and replay paths. Never infer motion. */
+    /* Preserve the captured interval peak (or zero) on live and replay paths. Never infer motion. */
     ivts_jw_fixed(&w, "imu_accel_delta_mps2", r->imu_delta_mmps2, 3);
     if (r->vehicle_mv != 0u)
     {

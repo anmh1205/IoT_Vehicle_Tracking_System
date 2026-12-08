@@ -540,7 +540,7 @@ export const findAllPositions = async (
      FROM devices d
      ${DEVICE_LINK_LATERAL}
      LEFT JOIN LATERAL (
-       SELECT context
+       SELECT context, metadata
        FROM event_logs
        WHERE device_id = d.device_id
          AND ${eventLogLiveMutationSql()}

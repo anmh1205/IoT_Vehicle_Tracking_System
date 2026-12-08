@@ -53,10 +53,10 @@ integration('rawdata and event/status/firmware auth entrypoints reject stored SH
     assert.equal(await verifyDeviceToken(deviceId, token), null);
 
     // Exercise true DB failure, not a fake throwing repository.
-    // Raw telemetry has a fail-closed null contract; the other path rethrows
-    // for ingress retry/error handling. Both must refuse authentication.
+    // Both paths rethrow so QoS1 ingress fails and the broker redelivers,
+    // instead of acknowledging a message it could not authenticate.
     await pool.query('ALTER TABLE devices RENAME COLUMN auth_token TO auth_disabled');
-    assert.equal(await validateDevice(deviceId, token), null,
+    await assert.rejects(() => validateDevice(deviceId, token),
       'A database error must never become a successful rawdata login');
     await assert.rejects(() => verifyDeviceToken(deviceId, token),
       'An unavailable verifier must never authorize non-raw telemetry');

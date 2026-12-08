@@ -85,7 +85,7 @@ typedef struct
         dtc_pending, /**< Latest pending trouble codes.
                         */
         dtc_permanent; /**< Latest permanent trouble codes. */
-    /** Last motion interrupt's observed peak delta in mm/s^2, or zero; cleared after capture. */
+    /** Maximum 25 Hz sample delta consumed by the most recently built RAW record, in mm/s^2. */
     uint32_t imu_accel_delta_mmps2;
     uint32_t obd_sample_age_ms; /**< OBD sample age in ms, or UINT32_MAX when unavailable or saturated. */
     uint32_t obd_connect_fail_5m; /**< Count of observed BLE connected-to-disconnected transitions. */

@@ -15,35 +15,11 @@ Public headers are under `include/ivts_core`. Change parked or heartbeat sleep p
 
 ## IMU RAW field semantics
 
-With the [current R8 PCB mitigation](../board/README.md#known-hardware-issue),
-`rawdata.data.imu_accel_delta_mps2` means **peak delta observed at the last motion
-interrupt service, or zero**. Each successful OUTS1 clear has one axis-vector
-read. Service uses a completion-based 250–5000 ms backoff. A failed clear or
-INT1 still high doubles the interval up to 5000 ms; retries continue at the cap.
-Only a successful clear ending with INT1 low resets the interval to 250 ms.
-GPIO lows, new notifications and sleep resume do not reset or shorten it.
-Successive services need not be distinct physical latches; nearby interrupts
-may coalesce. This is one observed delta, not a continuously sampled peak across
-a motion burst or the interval between RAW captures. The latest
-motion event replaces the previous observation, even when smaller or zero.
-Power samples do not contribute. The app clears the value after RAW capture;
-without a subsequent motion event the next capture reports zero.
+`rawdata.data.imu_accel_delta_mps2` is the **maximum magnitude of the change in the three-axis acceleration vector between consecutive successful LIS3DSH samples since the previous RAW record was built**. The sensor and board task sample at 25 Hz, matching the configured sensor ODR. The board task exclusively owns sensor reads and the previous-sample baseline. It atomically accumulates the maximum; RAW capture consumes and clears that value, so samples produced during serialization or delivery belong to the next record.
 
-The driver calculates the vector change from the previous usable interrupt
-sample. The first sample, a missing/failed read, a baseline older than 20 seconds
-or a change at or below the existing 20 mg noise threshold yields zero. Zero
-therefore does not prove the vehicle was stationary. No value is synthesized
-from the motion state, interrupt level, configured threshold or live status.
-Continuous IMU delta telemetry is unavailable during the interim mitigation.
+A failed axis read invalidates the baseline. The first successful sample after startup or a read failure establishes a baseline and contributes zero. Changes at or below the existing 20 mg noise threshold also contribute zero. Zero therefore does not prove that the vehicle was stationary. No value is synthesized from the motion state, interrupt level or configured threshold. INT1 independently supplies the motion flag and light-sleep wake.
 
-The internal unit remains integer mm/s². `payload_raw.c` converts the captured
-record to m/s² with three decimal places, including zero. Live, offline and
-batch replay serialize that captured value; a live snapshot cannot overwrite
-it. The MQTT Bridge field name/type and the **IMU field encoding** are unchanged.
-Separately, record version 3 adds capture-time GNSS and OBD sample ages, growing
-the encoded record from version 2's 81 bytes to 89 bytes. The codec still reads
-versions 1–3 and writes version 2 when sample ages are unavailable. Previously
-captured queued records retain their original measurements.
+The internal unit remains integer mm/s². `payload_raw.c` converts the captured record to m/s² with three decimal places, including zero. Live, offline and batch replay serialize the same captured value; the live snapshot cannot overwrite it. The MQTT Bridge field name/type and the IMU field encoding are unchanged. Separately, record version 3 adds capture-time GNSS and OBD sample ages, growing the encoded record from version 2's 81 bytes to 89 bytes. The codec still reads versions 1–3 and writes version 2 when sample ages are unavailable.
 
 ## Offline RAW MQTT batches
 
@@ -66,3 +42,7 @@ worker to pop exactly the sent prefix using its token and count. The alternating
 SD checkpoint files remain the source of truth on reset, so an interrupted pop
 or checkpoint can replay acknowledged records. Receivers deduplicate records by
 device and message identity, independently of batch boundaries.
+
+### Voltage cutoff policy
+
+Ignition ON remains the vehicle-voltage threshold (13,000 mV default); ignition axes preserve their configured hysteresis and debounce. The app-side cutoff request enters below 12,000 mV with ignition OFF, clears an unentered request at 12,500 mV, and chooses timer-only deep sleep after safe boundary/publish work. A retained cutoff exits only above the ignition ON threshold. Threshold, request hysteresis and timer period are build-time Kconfig settings.

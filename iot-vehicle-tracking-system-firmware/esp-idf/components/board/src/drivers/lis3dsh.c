@@ -5,7 +5,7 @@
  * SM1 waits for a masked axis to cross THRS1, asserts INT1 and returns to its waiting state.
  * Register and instruction encodings follow DocID022405 and AN3393. Board startup programs the sensor.
  * The ISR notifies the board task. That task acknowledges INT1 and owns the sample baseline.
- * Axis reads are limited to initialization and one per successful OUTS1 clear on the R8 PCB.
+ * The board task reads axes at 25 Hz and owns the delta baseline.
  * The sleep adapter reads the INT1 level. Register access uses the board I2C mutex.
  */
 #include "board_internal.h"
@@ -72,22 +72,21 @@ static esp_err_t read_axes(int16_t a[3])
     return ESP_OK;
 }
 
-/* Startup resets the timestamp. The board task owns the baseline and timestamp after startup. */
+/* The board task is the sole caller and owns this baseline. */
 static int16_t s_previous_axes[3]; /**< Previous acceleration vector owned by the board sampling task. */
-static uint64_t s_last_sample_ms; /**< Monotonic time of the previous usable acceleration sample. */
+static bool s_have_previous_axes; /**< A successful sensor sample is available as the delta baseline. */
 
-uint32_t lis3dsh_sample_delta(uint64_t now_ms)
+uint32_t lis3dsh_sample_delta(void)
 {
     int16_t axes[3];
     if (!board_imu_ok() || read_axes(axes) != ESP_OK)
     {
-        s_last_sample_ms = 0;
+        s_have_previous_axes = false;
         return 0;
     }
-    uint32_t delta_mmps2 =
-        s_last_sample_ms != 0u ? lis3dsh_delta_mmps2(s_previous_axes, axes, now_ms - s_last_sample_ms) : 0u;
+    uint32_t delta_mmps2 = s_have_previous_axes ? lis3dsh_delta_mmps2(s_previous_axes, axes, 40u) : 0u;
     memcpy(s_previous_axes, axes, sizeof s_previous_axes);
-    s_last_sample_ms = now_ms;
+    s_have_previous_axes = true;
     return delta_mmps2;
 }
 
@@ -180,7 +179,7 @@ static esp_err_t install_int1_isr(void)
 esp_err_t lis3dsh_init(const lis3dsh_cfg_t *cfg)
 {
     s_imu_cfg = *cfg;
-    s_last_sample_ms = 0;
+    s_have_previous_axes = false;
     esp_err_t error = lis3dsh_probe();
     if (error == ESP_OK)
     {

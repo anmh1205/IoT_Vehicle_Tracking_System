@@ -64,7 +64,8 @@ def test_obd_resumes_after_a_delayed_driving_transition(tmp_path):
     app = FIRMWARE / "components/app"
     executable = tmp_path / "portal-obd-fixture"
     includes = [app / "src"]
-    includes += [FIRMWARE / "components" / name / "include" for name in ("obd", "modem", "storage", "ota")]
+    includes += [FIRMWARE / "components" / name / "include" for name in ("obd", "modem", "storage", "ota", "platform")]
+    includes.append(FIRMWARE / "tests/stubs")
     build_fixture(
         executable,
         [FIRMWARE / "tests/portal_obd_fixture.c", app / "src/runtime/fsm_actions.c"],

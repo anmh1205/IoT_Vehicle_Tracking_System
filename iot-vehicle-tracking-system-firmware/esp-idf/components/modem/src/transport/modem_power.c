@@ -71,9 +71,12 @@ esp_err_t modem_power_gpio_init(const modem_cfg_t *c)
 {
     s_pwrkey_gpio = c->pin_pwrkey;
     s_pwrkey_inverted = c->pwrkey_inverted;
-    gpio_config_t io = {.pin_bit_mask = 1ULL << c->pin_pwrkey, .mode = GPIO_MODE_OUTPUT};
+    gpio_config_t io = {.pin_bit_mask = (1ULL << c->pin_pwrkey) | (1ULL << c->pin_reset), .mode = GPIO_MODE_OUTPUT};
+    const int reset_inactive = c->reset_inverted ? 0 : 1;
+    gpio_set_level(c->pin_reset, reset_inactive); /* Preload the inactive latch before enabling the RESET driver. */
     ESP_RETURN_ON_ERROR(gpio_config(&io), MODEM_TAG, "pwrkey");
     gpio_set_level(c->pin_pwrkey, c->pwrkey_inverted ? 0 : 1); /* Release PWRKEY at its configured inactive level. */
+    gpio_set_level(c->pin_reset, reset_inactive); /* Never asserted; link recovery uses guarded PWRKEY cycling. */
     return ESP_OK;
 }
 

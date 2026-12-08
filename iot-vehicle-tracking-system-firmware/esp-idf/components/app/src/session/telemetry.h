@@ -62,19 +62,10 @@ const ivts_telemetry_t *app_telemetry_view(void);
  */
 void app_telemetry_set_device(ivts_device_state_t device, ivts_sleep_mode_t sleep);
 /**
- * @brief Clear the last motion interrupt's observed IMU delta after record capture.
- *
- * Only a subsequent motion event supplies another observed value. Power events never contribute.
- *
- * @note Context: App task. Blocking: non-blocking.
- */
-void app_telemetry_consume_imu_peak(void);
-
-/**
  * @brief Capture a RAW record and allocate its message sequence.
  *
  * Include OBD measurements only while BLE and ELM327 are ready and the sample is at most 30000 ms old.
- * Copy the current session identity when ignition is ON and tracking is enabled. Leave the IMU peak intact.
+ * Copy the current session identity when ignition is ON and tracking is enabled. Consume and clear the board's IMU interval peak.
  *
  * @param[out] record Non-null caller-owned record fully initialized on return.
  *

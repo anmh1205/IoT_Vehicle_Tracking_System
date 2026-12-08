@@ -119,3 +119,7 @@ ivts_err_t storage_boot_id_load(uint32_t *out);
  * @return Otherwise, the translated NVS open, write or commit error.
  */
 ivts_err_t storage_boot_id_save(uint32_t boot_id);
+
+/** @brief Load or commit the durable low-voltage cutoff latch used across resets. */
+ivts_err_t storage_cutoff_load(bool *active);
+ivts_err_t storage_cutoff_save(bool active);

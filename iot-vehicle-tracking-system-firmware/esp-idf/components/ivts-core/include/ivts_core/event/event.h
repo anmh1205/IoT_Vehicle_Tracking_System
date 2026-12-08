@@ -127,16 +127,14 @@ typedef struct
                       */
             uint16_t device_mv; /**< Device supply in mV.
                       */
-            uint32_t imu_delta_mmps2; /**< Reserved IMU delta in mm/s^2; zero with periodic polling disabled. */
-        } power; /**< Vehicle and device voltages; no IMU measurement on the power cadence. */
+        } power; /**< Vehicle and device supply voltages. */
         struct
         {
             uint8_t pin_level; /**< Observed GPIO level, zero or one.
                       */
-            uint32_t imu_delta_mmps2; /**< One observed axis-vector delta in mm/s^2 for this latch, or zero. */
             uint32_t seq; /**< Board latch-service sequence for the current boot.
                       */
-        } motion_irq; /**< Sampled IMU interrupt pin level and acceleration deviation. */
+        } motion_irq; /**< Sampled IMU interrupt pin level and motion latch identity. */
         struct
         {
             uint8_t phase; /**< ivts_ota_status_t.

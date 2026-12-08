@@ -63,7 +63,7 @@ test('superseded sessions emit ended lifecycle before a replacement start', () =
 test('superseded lifecycle event never reuses replacement session identity', () => {
   assert.match(lifecycleSource, /boundary_source: 'bridge_superseded'/);
   assert.match(lifecycleSource, /end_reason: 'superseded'/);
-  assert.match(lifecycleSource, /canonical_session_id: String\(sessionId\)/);
+  assert.match(lifecycleSource, /canonical_session_id: String\(row\.sessionId\)/);
   assert.equal(lifecycleSource.includes('boot_id:'), false);
   assert.equal(lifecycleSource.includes('local_session_key:'), false);
 });

@@ -44,6 +44,13 @@ void app_sleep_enter(const ivts_fsm_out_t *out, ivts_fsm_t *fsm, ivts_axes_t *ax
  */
 void app_sleep_resume_simulated(ivts_fsm_t *fsm);
 /**
+ * @brief Reconnect the modem on ignition ON if a rejected low-voltage cutoff left it offline.
+ *
+ * Normal sleep wakes reconnect through their own resume path, so this does nothing for them.
+ * @note Context: App task. Non-blocking.
+ */
+void app_sleep_on_ignition_on(void);
+/**
  * @brief Advance an outstanding radio shutdown and sleep request.
  *
  * Return promptly while the modem is still stopping. On shutdown or deadline, recheck BLE, ignition and

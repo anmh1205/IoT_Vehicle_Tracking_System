@@ -294,6 +294,7 @@ export const handleStatus = async (
 
     await publishSupersededSessionEnds({
       deviceId: payload.device_id,
+      sessionId: ensuredSession.sessionId,
       retiredSessionIds: ensuredSession.retiredSessionIds,
       timestampMs,
       messageId,
@@ -434,6 +435,7 @@ export const handleStatus = async (
 
     await publishSupersededSessionEnds({
       deviceId: payload.device_id,
+      sessionId: ensuredSession.sessionId,
       retiredSessionIds: ensuredSession.retiredSessionIds,
       timestampMs,
       messageId,
