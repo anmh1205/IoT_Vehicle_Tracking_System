@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { deviceDetailServices } from '@/lib/api/device-detail';
 import type { Device, DeviceSession } from '@/features/devices/types';
+import { toNullableCoordinate } from '@/features/devices/lib/device-normalizers';
 
 export interface DeviceDetailData {
   device: Device | null;
@@ -74,8 +75,8 @@ const toDevice = (raw: any): Device => ({
   vehiclePlate: raw?.vehiclePlate ?? null,
   customerName: raw?.customerName ?? null,
   lastSeenAt: raw?.lastSeenAt ?? null,
-  latitude: raw?.latitude !== undefined ? Number(raw.latitude) : null,
-  longitude: raw?.longitude !== undefined ? Number(raw.longitude) : null,
+  latitude: toNullableCoordinate(raw?.latitude),
+  longitude: toNullableCoordinate(raw?.longitude),
   totalRuntimeSeconds: Number(raw?.totalRuntimeSeconds ?? 0),
   requestInterval: Number(raw?.requestInterval ?? 60),
   imuAccelDeltaThresholdMps2: Number(
