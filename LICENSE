@@ -1,0 +1,18 @@
+Copyright (c) 2026 Le Trong An
+
+This repository contains materials with different licenses. The scope below
+applies unless an individual file or third-party notice states otherwise.
+
+- Hardware design files in `iot-vehicle-tracking-system-hardware/` are licensed
+  under CERN-OHL-P-2.0. See that directory's `LICENSE`.
+- Firmware in `iot-vehicle-tracking-system-firmware/` is licensed under MIT.
+  The existing `iot-vehicle-tracking-system-firmware/esp-idf/LICENSE` identifies
+  Le Trong An as copyright holder.
+- Documentation in `docs/`, component `documents/` directories, and
+  `validation/` documentation is licensed under CC BY 4.0. See `docs/LICENSE`.
+- Cloud code in `iot-vehicle-tracking-system-cloud/`, the ECU simulator and other
+  directories not listed above are not yet covered by this file; no licence is
+  granted for them until the copyright holder adds one.
+
+This file is a scope summary, not a replacement for the referenced license
+texts. Third-party dependencies retain their own licenses.
