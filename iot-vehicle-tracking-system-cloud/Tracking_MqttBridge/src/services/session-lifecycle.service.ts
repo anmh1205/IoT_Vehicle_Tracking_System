@@ -31,6 +31,8 @@ interface SessionLifecycleOutbox {
 type SessionEventPublisher = (payload: Record<string, unknown>) => Promise<void>;
 
 const MAX_BATCH_SIZE = 50;
+const MAX_START_GATE_SWEEPS = 3;
+const START_GATE_RETRY_DELAY_MS = 250;
 
 /**
  * Publish durable rows one by one. A failure leaves its row retryable; capped
@@ -92,22 +94,23 @@ export const createSupersededSessionStartGate = (
 ) => {
   const flushPending = createSupersededSessionEndFlusher(outbox, publish);
   return async (input: SupersededSessionEventInput): Promise<void> => {
-    const scope = { deviceId: input.deviceId, beforeSessionId: input.sessionId };
-    while (true) {
+    // Session row IDs are not a lineage order: identity reconciliation can
+    // retain an older row while retiring a newer running row. Every pending
+    // closure for this device is therefore a barrier before a new start.
+    const scope = { deviceId: input.deviceId };
+    for (let sweep = 0; sweep < MAX_START_GATE_SWEEPS; sweep += 1) {
       await flushPending(scope);
       const pending = await outbox.pending(scope);
       if (pending.length === 0) return;
 
-      // A background flusher may hold an older claim, or a previous attempt may
-      // be in backoff. Wait for that durable row to settle before the new start
-      // can publish; replaying a start uses the same predecessor barrier.
-      const nextAt = Math.min(...pending.map((row) => {
-        const nextAttemptAt = new Date(row.nextAttemptAt).getTime();
-        const claimUntil = row.claimUntil === null ? 0 : new Date(row.claimUntil).getTime();
-        return Math.max(nextAttemptAt, claimUntil);
-      }));
-      await new Promise((resolve) => setTimeout(resolve, Math.max(25, Math.min(1_000, nextAt - Date.now()))));
+      // A leased or backed-off row must not stall shared QoS1 ingress
+      // indefinitely. Fail promptly so ingress withholds PUBACK and the broker
+      // redelivers on its normal reconnect cadence (currently five seconds).
+      if (sweep + 1 < MAX_START_GATE_SWEEPS) {
+        await new Promise((resolve) => setTimeout(resolve, START_GATE_RETRY_DELAY_MS));
+      }
     }
+    throw new Error(`Pending superseded-session closures remain for device ${input.deviceId}; defer replacement start`);
   };
 };
 

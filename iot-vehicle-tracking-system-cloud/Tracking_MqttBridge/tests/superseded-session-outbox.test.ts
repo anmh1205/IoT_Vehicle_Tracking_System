@@ -155,10 +155,10 @@ test('replacement start gate drains every predecessor on replay and waits for a 
   });
   const events: string[] = [];
   const outbox = {
-    async claim(claimToken: string, limit: number, scope?: { deviceId: string; beforeSessionId: number }) {
+    async claim(claimToken: string, limit: number, scope?: { deviceId: string }) {
       return [...rows.values()]
         .filter((row) => !row.published && row.nextAttemptAt <= Date.now() && (row.claimUntil === null || row.claimUntil <= Date.now()))
-        .filter((row) => !scope || (row.deviceId === scope.deviceId && row.sessionId < scope.beforeSessionId))
+        .filter((row) => !scope || row.deviceId === scope.deviceId)
         .sort((left, right) => left.sessionId - right.sessionId)
         .slice(0, limit)
         .map((row) => {
@@ -168,9 +168,9 @@ test('replacement start gate drains every predecessor on replay and waits for a 
           return { ...row, claimToken };
         });
     },
-    async pending(scope: { deviceId: string; beforeSessionId: number }) {
+    async pending(scope: { deviceId: string }) {
       return [...rows.values()]
-        .filter((row) => !row.published && row.deviceId === scope.deviceId && row.sessionId < scope.beforeSessionId)
+        .filter((row) => !row.published && row.deviceId === scope.deviceId)
         .map((row) => ({
           sessionId: row.sessionId,
           nextAttemptAt: new Date(row.nextAttemptAt),
@@ -217,8 +217,51 @@ test('replacement start gate drains every predecessor on replay and waits for a 
   });
   events.push('started:100');
 
-  assert.equal(events.filter((event) => event.startsWith('ended:')).length, 57, 'the gate drains beyond one 50-row sweep');
+  assert.equal(events.filter((event) => event.startsWith('ended:')).length, 58, 'the gate drains beyond one 50-row sweep and includes a higher-ID retired session');
   assert.equal(events.at(-1), 'started:100', 'replacement is published only after every predecessor closure');
   assert.equal(rows.get(80)?.published, false, 'another device is not included');
-  assert.equal(rows.get(101)?.published, false, 'a newer session is not included');
+  assert.equal(rows.get(101)?.published, true, 'the higher-ID running session retired by identity reconciliation is closed');
+});
+
+test('a leased or unavailable outbox fails boundedly while another device can progress', async () => {
+  const now = Date.now();
+  const blocked = new Map<number, { sessionId: number; deviceId: string; occurredAt: Date; attemptCount: number; claimToken: string | null; claimUntil: number | null; nextAttemptAt: number; published: boolean }>();
+  blocked.set(900, {
+    sessionId: 900,
+    deviceId: 'DEV-BLOCKED',
+    occurredAt: new Date(now),
+    attemptCount: 0,
+    claimToken: 'other-worker',
+    claimUntil: now + 60_000,
+    nextAttemptAt: now + 60_000,
+    published: false,
+  });
+  let unavailable = false;
+  const outbox = {
+    async claim(claimToken: string, _limit: number, scope?: { deviceId: string }) {
+      if (unavailable) throw new Error('database unavailable');
+      return [...blocked.values()].filter((row) => row.deviceId === scope?.deviceId && !row.published && row.nextAttemptAt <= Date.now() && (row.claimUntil === null || row.claimUntil <= Date.now())).map((row) => ({ ...row, claimToken }));
+    },
+    async pending(scope: { deviceId: string }) {
+      if (unavailable) throw new Error('database unavailable');
+      return [...blocked.values()].filter((row) => row.deviceId === scope.deviceId && !row.published).map((row) => ({
+        sessionId: row.sessionId,
+        nextAttemptAt: new Date(row.nextAttemptAt),
+        claimUntil: row.claimUntil === null ? null : new Date(row.claimUntil),
+      }));
+    },
+    async published(sessionId: number) { const row = blocked.get(sessionId); if (row) row.published = true; },
+    async failed() {},
+  };
+  const gate = createSupersededSessionStartGate(outbox, async () => {});
+  const input = (deviceId: string, sessionId: number) => ({ deviceId, sessionId, retiredSessionIds: [], timestampMs: now });
+
+  const startedAt = Date.now();
+  const stalled = gate(input('DEV-BLOCKED', 1));
+  await gate(input('DEV-OTHER', 2));
+  await assert.rejects(stalled, /Pending superseded-session closures remain/);
+  assert.ok(Date.now() - startedAt < 2_000, 'a persistent lease does not block shared ingress indefinitely');
+
+  unavailable = true;
+  await assert.rejects(gate(input('DEV-UNAVAILABLE', 3)), /database unavailable/);
 });

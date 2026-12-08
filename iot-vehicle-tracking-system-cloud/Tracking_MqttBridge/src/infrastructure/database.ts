@@ -56,7 +56,6 @@ export interface PendingSupersededSessionEnd {
 
 export interface SupersededSessionEndScope {
   deviceId: string;
-  beforeSessionId: number;
 }
 
 export interface PendingSupersededSessionEndState {
@@ -504,7 +503,6 @@ export const claimPendingSupersededSessionEnds = async (
            AND next_attempt_at <= NOW()
            AND (claim_until IS NULL OR claim_until <= NOW())
            AND ($3::varchar IS NULL OR device_id = $3)
-           AND ($4::bigint IS NULL OR session_id < $4)
          ORDER BY created_at, session_id
          LIMIT $1
          FOR UPDATE SKIP LOCKED
@@ -517,7 +515,7 @@ export const claimPendingSupersededSessionEnds = async (
        WHERE outbox.session_id = due.session_id
        RETURNING outbox.session_id, outbox.device_id, outbox.occurred_at,
                  outbox.attempt_count`,
-      [limit, claimToken, scope?.deviceId ?? null, scope?.beforeSessionId ?? null],
+      [limit, claimToken, scope?.deviceId ?? null],
     );
     await client.query('COMMIT');
     return claimed.rows.map((row) => ({
@@ -547,10 +545,9 @@ export const findPendingSupersededSessionEnds = async (
     `SELECT session_id, next_attempt_at, claim_until
      FROM device_session_lifecycle_outbox
      WHERE device_id = $1
-       AND session_id < $2
        AND published_at IS NULL
      ORDER BY created_at, session_id`,
-    [scope.deviceId, scope.beforeSessionId],
+    [scope.deviceId],
   );
   return pending.rows.map((row) => ({
     sessionId: row.session_id,

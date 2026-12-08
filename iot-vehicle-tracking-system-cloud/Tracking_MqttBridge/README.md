@@ -37,9 +37,12 @@ acknowledgments do not confirm a committed PostgreSQL history row.
 When a new session retires an older running session, the Bridge inserts a
 `device_session_lifecycle_outbox` row in the same PostgreSQL transaction as the
 retirement. Before publishing a replacement start, its handler drains every
-pending closure for that device with a lower session ID, in batches of at most
-50. It waits for another worker's active claim and honors retry backoff, so a
-replayed start with no in-memory retired IDs still observes the durable barrier.
+pending closure for that device, in batches of at most 50. Session IDs do not
+always encode retirement lineage when an existing identity is reused. The gate
+tries three bounded sweeps; if a lease, retry backoff, or database failure keeps
+a closure pending, the QoS1 handler fails without PUBACK and the persistent
+broker session redelivers on reconnect. A replayed start with no in-memory
+retired IDs still observes the durable barrier.
 A restart recovery pass also runs before the persistent device MQTT subscription
 resumes, and a five-second worker retries pending rows. Publish failures use
 capped exponential backoff (up to five minutes); rows remain durable until the
