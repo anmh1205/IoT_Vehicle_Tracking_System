@@ -34,6 +34,7 @@ typedef struct
     uint32_t check_ign_max_ms; /**< Treat ignition UNKNOWN as OFF after this timeout. */
     uint32_t parked_settle_ms; /**< Minimum time in PARKED before sleep is permitted. */
     uint32_t awake_max_ms; /**< Awake budget in ms. Expiry relaxes backlog checks while idle. */
+    uint32_t cutoff_wake_s; /**< Timer-only deep-sleep recheck interval for low vehicle voltage. */
     bool sleep_enabled; /**< False selects simulated sleep with the CPU awake. */
     bool imu_wakeup_enabled; /**< Allow IMU wake. */
     bool deep_wake_on_motion; /**< The IMU interrupt pin supports deep-sleep wake. */
@@ -54,6 +55,7 @@ typedef struct
     bool ota_active; /**< App reports OTA or another command-related sleep inhibitor. */
     bool usb_connected; /**< App requests simulated sleep while a USB host is present. */
     bool maintenance_active; /**< Local maintenance inhibits every sleep mode, including simulated sleep. */
+    bool cutoff_requested; /**< Ignition is OFF and vehicle voltage crossed the low-voltage cutoff threshold. */
 } ivts_fsm_in_t;
 
 #define IVTS_ACT_PUBLISH_RAW (1u << 0) /**< Publish one RAW message. */
@@ -65,6 +67,7 @@ typedef struct
 #define IVTS_ACT_SLEEP (1u << 6) /**< Enter the sleep mode with the duration and motion-wake flag in the output. */
 #define IVTS_ACT_REPLAY (1u << 7) /**< Request offline replay. The app suppresses duplicate requests. */
 #define IVTS_ACT_WAKE (1u << 8) /**< Resume peripherals after a simulated wake. */
+#define IVTS_ACT_CUTOFF (1u << 9) /**< Persist the cutoff latch before the modem is shut down. */
 
 /** @brief Caller-owned action and transition output for one step. */
 typedef struct

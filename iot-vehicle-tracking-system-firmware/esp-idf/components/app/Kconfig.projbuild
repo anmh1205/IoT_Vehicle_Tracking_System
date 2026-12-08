@@ -92,6 +92,33 @@ menu "IVTS"
         int "Chu kỳ lấy mẫu ADC nguồn (ms)"
         range 100 10000
         default 500
+    config IVTS_CUTOFF_THRESHOLD_MV
+        int "Vehicle battery cutoff threshold (mV)"
+        range 10000 12500
+        default 12000
+        help
+            With ignition OFF, enter timer-only deep sleep below this voltage.
+    config IVTS_CUTOFF_HYST_MV
+        int "Vehicle battery cutoff hysteresis (mV)"
+        range 0 1000
+        default 500
+        help
+            Clear a not-yet-entered cutoff request only after voltage rises this far
+            above the cutoff threshold. A latched cutoff exits only above ignition ON.
+    config IVTS_CUTOFF_DEBOUNCE_S
+        int "Low-voltage cutoff debounce (s)"
+        range 1 300
+        default 30
+        help
+            Require continuous voltage below the cutoff threshold with ignition OFF
+            for this duration before requesting cutoff.
+    config IVTS_CUTOFF_WAKE_S
+        int "Low-voltage cutoff recheck period (s)"
+        range 1 45
+        default 45
+        help
+            Timer-only deep-sleep interval while cutoff is active. The 45 s maximum reserves 15 s of
+            the T5 60 s sample interval for sleep entry, reboot startup and ADC acquisition.
     config IVTS_IMU_THRESHOLD
         int "Ngưỡng THRS1_1 của LIS3DSH (đơn vị thô)"
         range 1 255

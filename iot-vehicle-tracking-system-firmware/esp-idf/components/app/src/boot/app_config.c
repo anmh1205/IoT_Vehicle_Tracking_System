@@ -35,6 +35,7 @@ void app_config_apply(const ivts_config_t *c)
         .check_ign_max_ms = CHECK_IGN_MAX_MS,
         .parked_settle_ms = PARKED_SETTLE_MS,
         .awake_max_ms = AWAKE_MAX_MS,
+        .cutoff_wake_s = CONFIG_IVTS_CUTOFF_WAKE_S,
         .sleep_enabled = real_sleep,
         .imu_wakeup_enabled = c->imu_wakeup_enabled && board_imu_ok(),
         .deep_wake_on_motion = board_motion_deep_wake_capable(),

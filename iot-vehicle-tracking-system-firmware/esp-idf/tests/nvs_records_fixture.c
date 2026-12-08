@@ -11,6 +11,8 @@
 #include <string.h>
 #include "esp_timer.h"
 #include "nvs.h"
+#include "nvs_flash.h"
+#include "esp_system.h"
 #include "persist/persist.h"
 #include "storage/nvs_store.h"
 #include "storage_internal.h"
@@ -187,6 +189,15 @@ int main(void)
     assert(storage_record_save("cfg", 2u, &config, 428u) == IVTS_OK);
     assert(storage_config_load(&migrated, "fixture") == IVTS_OK);
     assert(migrated.tracking_interval_ms == 7000u && migrated.tracking_source == IVTS_TRACKING_CONFIG);
+
+    s_expected_key = "cutoff";
+    s_len = 0u;
+    bool cutoff = true;
+    assert(storage_cutoff_load(&cutoff) == IVTS_OK && !cutoff);
+    assert(storage_cutoff_save(true) == IVTS_OK);
+    assert(storage_cutoff_load(&cutoff) == IVTS_OK && cutoff);
+    assert(storage_cutoff_save(false) == IVTS_OK);
+    assert(storage_cutoff_load(&cutoff) == IVTS_OK && !cutoff);
     return 0;
 }
 
@@ -196,3 +207,5 @@ void storage_emit(const ivts_event_t *event)
     assert(false);
 }
 int64_t esp_timer_get_time(void) { return 0; }
+esp_err_t nvs_flash_init(void) { return ESP_OK; }
+void esp_restart(void) { assert(false); }

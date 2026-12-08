@@ -1,5 +1,6 @@
 /** @file portal_obd_fixture.c
- * @brief Verify OBD resumes after a maintenance gate delayed the driving transition.
+ * @brief Verify OBD resumes after a maintenance gate delayed the driving transition,
+ * and that a cutoff whose latch cannot be stored keeps the board awake.
  */
 #include <assert.h>
 #include "runtime/runtime.h"
@@ -9,11 +10,21 @@
 #include "publish/publish.h"
 #include "command/command.h"
 #include "obd/obd.h"
+#include "storage/nvs_store.h"
+#include "app_internal.h"
 
 static bool s_request_pending = true;
 static bool s_radio_owned;
 static bool s_stopped = true;
 static unsigned s_starts;
+static unsigned s_sleep_enters;
+static ivts_err_t s_cutoff_save_result = IVTS_OK;
+uint64_t app_now(void) { return 4242u; }
+ivts_err_t storage_cutoff_save(bool active)
+{
+    assert(active);
+    return s_cutoff_save_result;
+}
 bool app_portal_busy(void) { return true; }
 bool app_portal_reserves_radio(void) { return s_request_pending || s_radio_owned; }
 bool obd_is_stopped(void) { return s_stopped; }
@@ -43,6 +54,7 @@ void app_sleep_enter(const ivts_fsm_out_t *out, ivts_fsm_t *fsm, ivts_axes_t *ax
     (void)fsm;
     (void)axes;
     (void)cfg;
+    s_sleep_enters++;
 }
 void app_outbox_tick(bool heartbeat) { (void)heartbeat; }
 bool app_device_tracking_enabled(void) { return true; }
@@ -72,5 +84,16 @@ int main(void)
     s_stopped = true;
     app_fsm_actions_execute(&out, &fsm, &axes, &cfg);
     assert(s_starts == 1u);
+
+    fsm = (ivts_fsm_t){.state = IVTS_ST_SLEEP, .sleep_mode = IVTS_SLEEP_DEEP};
+    out.actions = IVTS_ACT_SLEEP | IVTS_ACT_CUTOFF;
+    s_cutoff_save_result = IVTS_ERR_FAIL;
+    app_fsm_actions_execute(&out, &fsm, &axes, &cfg);
+    assert(s_sleep_enters == 0u);
+    assert(fsm.state == IVTS_ST_PARKED && fsm.sleep_mode == IVTS_SLEEP_NONE && fsm.entered_ms == 4242u);
+    s_cutoff_save_result = IVTS_OK;
+    fsm = (ivts_fsm_t){.state = IVTS_ST_SLEEP, .sleep_mode = IVTS_SLEEP_DEEP};
+    app_fsm_actions_execute(&out, &fsm, &axes, &cfg);
+    assert(s_sleep_enters == 1u);
     return 0;
 }
