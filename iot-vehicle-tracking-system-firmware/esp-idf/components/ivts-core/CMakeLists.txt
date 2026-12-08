@@ -21,6 +21,7 @@ idf_component_register(
         "src/payload/payload_control.c"
         # State machines
         "src/fsm/axes.c"
+        "src/fsm/cutoff.c"
         "src/fsm/fsm.c"
         "src/fsm/fsm_states.c"
         # OTA manifest and confirmation contracts

@@ -23,3 +23,7 @@ Modem RESET on GPIO35 drives the base of NPN Q4 (BC817), which pulls the SIM7600
 ### Hardware history
 
 Board v1 used an ESP32-S3R8 with octal PSRAM. Earlier firmware left GPIO33/35/37 undriven and disabled periodic IMU reads while investigating crashes on that board. The installed board has since changed to the no-PSRAM ESP32-S3; that mitigation and its associated R8 pin assumptions have been removed. The older Altium netlist export used for firmware reconciliation may predate hardware revision 1.2; verify the current revision's schematic and nets before a board spin.
+
+### Always-on vehicle supply
+
+P1 now receives constant +12 V. The board samples its ADC independently of ignition; IGN OFF does not imply supply removal. On low-voltage cutoff the board uses deep sleep with the timer as its only wake source, with IMU wake disarmed. Timer wake is at most 45 seconds; verify the remaining 15-second startup and sampling allowance on hardware. Boot performs an ADC read before modem/GNSS initialization; ordinary ADC sampling does not require the modem.

@@ -46,3 +46,9 @@ Sự kiện được sao chép theo giá trị và có kích thước tối đa 
 Bộ host gồm 53 ca khi có trình xác thực MQTT Bridge. Chạy cả bản thường và ASan/UBSan theo [README](README.md). [Bài test app](tests/test_app_flow.py), [luật kiến trúc](tests/test_layers.py) và [ca độ tin cậy](tests/test_reliability.py) bao phủ luồng ACK, replay, framing, receipts, OTA boot và shutdown radio.
 
 Build ESP32-S3 xác nhận khả năng biên dịch và giới hạn phân vùng. Xác nhận ADC, RTC, wake IMU/timer, MQTT TLS/QoS 1, SD khi mất nguồn, ELM327 và OTA rollback trên phần cứng thử nghiệm.
+
+## Vehicle supply and cutoff
+
+P1 receives constant, always-on +12 V battery power. Ignition is inferred from the vehicle-voltage ADC: 13,000 mV ON threshold with the existing hysteresis and debounce. IGN OFF closes the trip session and selects parked behavior while board power remains present.
+
+With IGN OFF, voltage must remain continuously below `CONFIG_IVTS_CUTOFF_THRESHOLD_MV` (12,000 mV default) for `CONFIG_IVTS_CUTOFF_DEBOUNCE_S` (30 seconds default) before cutoff is requested. Any sample at or above the cutoff threshold or ignition ON/UNKNOWN restarts the debounce. Before entry, a pending request clears only at or above threshold plus `CONFIG_IVTS_CUTOFF_HYST_MV` (500 mV default). The app drains safe session boundary and publish/queue work, stops the radios, then enters deep sleep with timer-only wake. `CONFIG_IVTS_CUTOFF_WAKE_S` defaults to 45 seconds and cannot exceed 45; the 15-second startup and sampling allowance requires hardware verification. A CRC-checked NVS latch survives resets. Boot enforces only a valid retained latch; an unlatched low-voltage boot goes through runtime debounce, and a latch read error is logged and treated as unset. On timer wake, firmware samples the ADC before modem initialization; it stays cut off until voltage is strictly above the configured ignition ON threshold. No cloud contract field was added.

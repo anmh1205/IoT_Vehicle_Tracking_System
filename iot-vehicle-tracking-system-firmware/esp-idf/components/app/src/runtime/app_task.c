@@ -27,8 +27,10 @@
 #include "storage/storage.h"
 #include "session/telemetry.h"
 #include "ivts_core/model/status.h"
+#include "ivts_core/fsm/cutoff.h"
 #include "modem/modem.h"
 #include "config/config_portal.h"
+#include "storage/nvs_store.h"
 #if CONFIG_IVTS_PORTAL_ENABLE
 #include <fcntl.h>
 #include <stdio.h>
@@ -130,6 +132,7 @@ static ivts_axes_t s_axes; /**< App-task-owned ignition and motion inference sta
 static ivts_axes_cfg_t s_axes_cfg; /**< Axes thresholds copied at startup and on app configuration changes. */
 static ivts_fsm_t s_fsm; /**< App-task-owned transition, scheduling and wake state. */
 static ivts_fsm_cfg_t s_fsm_cfg; /**< FSM policy copied at startup and on app configuration changes. */
+static ivts_cutoff_t s_cutoff; /**< App-side low-voltage request, cleared by hysteresis or ignition ON. */
 
 void app_task_set_config(const ivts_axes_cfg_t *axes_cfg, const ivts_fsm_cfg_t *fsm_cfg)
 {
@@ -145,6 +148,17 @@ void app_task_on_power_sample(uint16_t vehicle_mv)
         IVTS_LOGI(APP_TAG, "ignition %s -> %s vehicle=%u.%02uV", ivts_ignition_name(before),
                   ivts_ignition_name(s_axes.ign), (unsigned)(vehicle_mv / 1000u), (unsigned)(vehicle_mv % 1000u / 10u));
     }
+    if (before != IVTS_IGN_ON && s_axes.ign == IVTS_IGN_ON)
+    {
+        bool cutoff_latched = false;
+        if (storage_cutoff_load(&cutoff_latched) == IVTS_OK && cutoff_latched)
+        {
+            (void)storage_cutoff_save(false);
+        }
+        app_sleep_on_ignition_on();
+    }
+    (void)ivts_cutoff_on_sample(&s_cutoff, s_axes.ign, vehicle_mv, app_now(), CONFIG_IVTS_CUTOFF_THRESHOLD_MV,
+                                CONFIG_IVTS_CUTOFF_HYST_MV, CONFIG_IVTS_CUTOFF_DEBOUNCE_S * 1000u);
 }
 
 void app_task_on_motion(void)
@@ -268,6 +282,7 @@ static ivts_fsm_in_t collect_fsm_input(uint64_t now)
         .offline_record_count = storage_queue_count(),
         .ota_active = app_fw_update_in_progress() || app_cmd_blocks_sleep(),
         .maintenance_active = app_portal_busy(),
+        .cutoff_requested = s_cutoff.requested && app_session_active_id()->local_key == 0u,
 #if CONFIG_IVTS_FAKE_SLEEP_ON_USB
         .usb_connected = board_usb_is_connected(),
 #endif
@@ -284,8 +299,9 @@ static void apply_fsm_transition(const ivts_fsm_out_t *out, ivts_fsm_state_t bef
                   ivts_link_name(modem_link_state()));
         if (out->actions & IVTS_ACT_SLEEP)
         {
-            const char *reason =
-                out->sleep_mode == IVTS_SLEEP_FAKE ? (!s_fsm_cfg.sleep_enabled ? "config" : "usb") : "policy";
+            const char *reason = (out->actions & IVTS_ACT_CUTOFF) != 0u ? "cutoff"
+                                 : out->sleep_mode == IVTS_SLEEP_FAKE   ? (!s_fsm_cfg.sleep_enabled ? "config" : "usb")
+                                                                        : "policy";
 #if CONFIG_IVTS_FORCE_FAKE_SLEEP
             reason = "forced";
 #endif

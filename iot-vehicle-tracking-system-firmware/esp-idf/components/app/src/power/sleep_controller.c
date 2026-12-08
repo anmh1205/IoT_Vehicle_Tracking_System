@@ -18,6 +18,7 @@
 #include "modem/modem.h"
 #include "obd/obd.h"
 #include "sdkconfig.h"
+#include "storage/nvs_store.h"
 
 /** @brief Asynchronous part of sleep entry, owned by the app task. */
 typedef enum
@@ -34,6 +35,10 @@ static uint32_t s_dispatched_motion_seq; /**< Latest board motion sequence consu
 static uint32_t s_stopping_motion_seq; /**< Motion sequence at the start of radio shutdown. */
 static ivts_wake_t s_abort_wake; /**< Wake reason latched while evaluating a pending sleep entry. */
 static bool s_resume_link_pending; /**< Retry link enable until the modem queue accepts it. */
+static bool s_suppress_link_resume; /**< Cutoff retries stay offline when a shutdown attempt aborts. */
+static bool s_link_held_offline; /**< A rejected cutoff left the modem stopped until ignition ON. */
+
+static bool is_cutoff_request(const ivts_fsm_out_t *out) { return (out->actions & IVTS_ACT_CUTOFF) != 0u; }
 
 void app_sleep_on_motion(uint32_t motion_seq) { s_dispatched_motion_seq = motion_seq; }
 
@@ -60,7 +65,25 @@ static void app_sleep_resume_after_wake(ivts_fsm_t *fsm, ivts_wake_t why)
         ivts_fsm_woke(fsm, app_now(), why);
     }
     app_telemetry_set_device(IVTS_DEV_WAKING, IVTS_SLEEP_NONE);
-    s_resume_link_pending = app_device_is_provisioned() && modem_set_link(true) != IVTS_OK;
+    if (s_suppress_link_resume)
+    {
+        s_suppress_link_resume = false;
+        s_resume_link_pending = false;
+        s_link_held_offline = true;
+    }
+    else
+    {
+        s_resume_link_pending = app_device_is_provisioned() && modem_set_link(true) != IVTS_OK;
+    }
+}
+
+void app_sleep_on_ignition_on(void)
+{
+    if (s_link_held_offline)
+    {
+        s_link_held_offline = false;
+        s_resume_link_pending = app_device_is_provisioned() && modem_set_link(true) != IVTS_OK;
+    }
 }
 
 void app_sleep_resume_simulated(ivts_fsm_t *fsm)
@@ -99,10 +122,16 @@ static void finish_sleep_request(const ivts_fsm_out_t *out, bool stopped, ivts_f
     {
         IVTS_LOGW(APP_TAG, "sleep defer reason=ble_running");
     }
-    if (!stopped || !ble_stopped || s_abort_wake != IVTS_WAKE_OTHER || app_device_maintenance_active())
+    bool maintenance_blocks = app_device_maintenance_active() && !is_cutoff_request(out);
+    if (!stopped || !ble_stopped || s_abort_wake != IVTS_WAKE_OTHER || maintenance_blocks)
     {
+        if (is_cutoff_request(out))
+        {
+            (void)storage_cutoff_save(false);
+            s_suppress_link_resume = s_abort_wake != IVTS_WAKE_IGNITION;
+        }
         IVTS_LOGW(APP_TAG, "sleep abort reason=%s",
-                  app_device_maintenance_active()      ? "maintenance"
+                  maintenance_blocks                   ? "maintenance"
                   : s_abort_wake == IVTS_WAKE_MOTION   ? "motion"
                   : !stopped                           ? "modem_running"
                   : s_abort_wake == IVTS_WAKE_IGNITION ? "ignition_on"
@@ -113,7 +142,7 @@ static void finish_sleep_request(const ivts_fsm_out_t *out, bool stopped, ivts_f
 
 #if CONFIG_IVTS_FAKE_SLEEP_ON_USB
     /* A host may arrive while the asynchronous radio shutdown is in progress. Re-run FSM policy. */
-    if (out->sleep_mode != IVTS_SLEEP_FAKE && board_usb_is_connected())
+    if (!is_cutoff_request(out) && out->sleep_mode != IVTS_SLEEP_FAKE && board_usb_is_connected())
     {
         IVTS_LOGI(APP_TAG, "sleep abort reason=usb_connected");
         app_sleep_resume_after_wake(fsm, IVTS_WAKE_OTHER);
@@ -133,6 +162,11 @@ static void finish_sleep_request(const ivts_fsm_out_t *out, bool stopped, ivts_f
 
     board_wake_t cause = enter_hw_sleep(out);
     IVTS_LOGI(APP_TAG, "sleep wake cause=%s", board_wake_name(cause));
+    if (is_cutoff_request(out))
+    {
+        /* Deep cutoff sleep must not reconnect if the board rejects entry and returns. */
+        s_suppress_link_resume = true;
+    }
     app_sleep_resume_after_wake(fsm, cause == BOARD_WAKE_IMU     ? IVTS_WAKE_MOTION
                                      : cause == BOARD_WAKE_TIMER ? IVTS_WAKE_TIMER
                                                                  : IVTS_WAKE_OTHER);
@@ -175,7 +209,8 @@ bool app_sleep_poll(ivts_fsm_t *fsm, ivts_axes_t *axes, const ivts_axes_cfg_t *a
 
     app_sleep_check_abort(&s_sleep_request, axes, axes_cfg);
     bool stopped = modem_is_stopped();
-    if (!stopped && now_ms < s_modem_stop_deadline_at_ms && !app_device_maintenance_active())
+    if (!stopped && now_ms < s_modem_stop_deadline_at_ms &&
+        (!app_device_maintenance_active() || is_cutoff_request(&s_sleep_request)))
     {
         return true;
     }
