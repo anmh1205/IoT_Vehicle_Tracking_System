@@ -160,6 +160,7 @@ test('QoS1 batch insert failure fails ingress and retry persists mixed records o
   t.mock.method(logger, 'error', () => {});
   const summaries = t.mock.method(logger, 'info', () => {});
   t.mock.method(logger, 'warn', () => {});
+  await connectPublisherMqtt();
   await connectMqtt();
   installBridgeIngress(client as unknown as MqttClient, async (_topic, payload) => handleRawDataBatch(deviceId, payload));
   const payload = envelope([raw(1), null, { ...raw(3), auth_token: 'bad-token' }, raw(2), raw(4), raw(1)]);
