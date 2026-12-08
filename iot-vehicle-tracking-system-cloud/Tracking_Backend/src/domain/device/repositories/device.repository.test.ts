@@ -104,4 +104,23 @@ describe('device.repository access scope', () => {
     expect(sql).toContain("el.context ? 'position_valid'");
     expect(params).toEqual([7]);
   });
+
+  it('selects every latest-event column the position projection reads', async () => {
+    vi.mocked(pool.query).mockResolvedValue({ rows: [] } as any);
+
+    await findAllPositions();
+
+    const [sql] = vi.mocked(pool.query).mock.calls[0] ?? [];
+    const lateral = String(sql).match(/LEFT JOIN LATERAL \(\s*SELECT ([^]*?)\s+FROM event_logs/);
+    expect(lateral).not.toBeNull();
+    const selected = lateral![1].split(',').map((column) => column.trim());
+    const referenced = new Set(
+      [...String(sql).matchAll(/\bel\.([a-z_]+)/g)].map((match) => match[1]),
+    );
+
+    expect(referenced.size).toBeGreaterThan(0);
+    for (const column of referenced) {
+      expect(selected).toContain(column);
+    }
+  });
 });
