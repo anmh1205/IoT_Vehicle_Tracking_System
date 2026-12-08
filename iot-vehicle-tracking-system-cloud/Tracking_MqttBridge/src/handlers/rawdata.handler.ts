@@ -1019,6 +1019,7 @@ const processRawDataRecord = async (
 
     await publishSupersededSessionEnds({
       deviceId: payload.device_id,
+      sessionId: ensuredSession.sessionId,
       retiredSessionIds: ensuredSession.retiredSessionIds,
       timestampMs,
       messageId,

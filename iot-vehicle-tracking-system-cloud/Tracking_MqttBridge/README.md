@@ -36,10 +36,14 @@ acknowledgments do not confirm a committed PostgreSQL history row.
 
 When a new session retires an older running session, the Bridge inserts a
 `device_session_lifecycle_outbox` row in the same PostgreSQL transaction as the
-retirement. A restart recovery pass runs before the persistent device MQTT
-subscription resumes, and a five-second worker retries pending rows in batches
-of 50. Publish failures use capped exponential backoff (up to five minutes);
-rows remain durable until the internal session event receives its MQTT PUBACK.
+retirement. Before publishing a replacement start, its handler drains every
+pending closure for that device with a lower session ID, in batches of at most
+50. It waits for another worker's active claim and honors retry backoff, so a
+replayed start with no in-memory retired IDs still observes the durable barrier.
+A restart recovery pass also runs before the persistent device MQTT subscription
+resumes, and a five-second worker retries pending rows. Publish failures use
+capped exponential backoff (up to five minutes); rows remain durable until the
+internal session event receives its MQTT PUBACK.
 
 Delivery is at least once: a process can lose its database update after the
 broker accepted the publish. Retries therefore use the stable message ID

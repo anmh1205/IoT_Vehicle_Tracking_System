@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createSupersededSessionEndFlusher } from '../src/services/session-lifecycle.service';
+import {
+  createSupersededSessionEndFlusher,
+  createSupersededSessionStartGate,
+} from '../src/services/session-lifecycle.service';
 
 const databaseSource = readFileSync(
   new URL('../src/infrastructure/database.ts', import.meta.url),
@@ -64,6 +67,13 @@ test('publish ambiguity survives restart and retry has one effective trip closur
       const row = durableRows.get(sessionId);
       if (row?.claimToken === claimToken) row.claimToken = '';
     },
+    async pending() {
+      return [...durableRows.values()].filter((row) => !row.published).map((row) => ({
+        sessionId: row.sessionId,
+        nextAttemptAt: new Date(0),
+        claimUntil: null,
+      }));
+    },
   };
   const consume = (payload: Record<string, unknown>) => {
     downstreamMessages.push(payload);
@@ -97,4 +107,118 @@ test('publish ambiguity survives restart and retry has one effective trip closur
   assert.equal(await restartedProcess(), 0, 'published outbox rows are not sent again');
 
   assert.match(tripServiceSource, /if \(trip\.status === 'completed'\)/);
+});
+
+test('replacement start gate drains every predecessor on replay and waits for a background lease', async () => {
+  const now = Date.now();
+  const rows = new Map<number, {
+    sessionId: number;
+    deviceId: string;
+    occurredAt: Date;
+    attemptCount: number;
+    claimToken: string | null;
+    claimUntil: number | null;
+    nextAttemptAt: number;
+    published: boolean;
+  }>();
+  for (let sessionId = 1; sessionId <= 57; sessionId += 1) {
+    rows.set(sessionId, {
+      sessionId,
+      deviceId: 'DEV-1',
+      occurredAt: new Date(now),
+      attemptCount: 0,
+      claimToken: null,
+      claimUntil: null,
+      nextAttemptAt: now,
+      published: false,
+    });
+  }
+  rows.set(80, {
+    sessionId: 80,
+    deviceId: 'DEV-2',
+    occurredAt: new Date(now),
+    attemptCount: 0,
+    claimToken: null,
+    claimUntil: null,
+    nextAttemptAt: now,
+    published: false,
+  });
+  rows.set(101, {
+    sessionId: 101,
+    deviceId: 'DEV-1',
+    occurredAt: new Date(now),
+    attemptCount: 0,
+    claimToken: null,
+    claimUntil: null,
+    nextAttemptAt: now,
+    published: false,
+  });
+  const events: string[] = [];
+  const outbox = {
+    async claim(claimToken: string, limit: number, scope?: { deviceId: string; beforeSessionId: number }) {
+      return [...rows.values()]
+        .filter((row) => !row.published && row.nextAttemptAt <= Date.now() && (row.claimUntil === null || row.claimUntil <= Date.now()))
+        .filter((row) => !scope || (row.deviceId === scope.deviceId && row.sessionId < scope.beforeSessionId))
+        .sort((left, right) => left.sessionId - right.sessionId)
+        .slice(0, limit)
+        .map((row) => {
+          row.claimToken = claimToken;
+          row.claimUntil = Date.now() + 30_000;
+          row.attemptCount += 1;
+          return { ...row, claimToken };
+        });
+    },
+    async pending(scope: { deviceId: string; beforeSessionId: number }) {
+      return [...rows.values()]
+        .filter((row) => !row.published && row.deviceId === scope.deviceId && row.sessionId < scope.beforeSessionId)
+        .map((row) => ({
+          sessionId: row.sessionId,
+          nextAttemptAt: new Date(row.nextAttemptAt),
+          claimUntil: row.claimUntil === null ? null : new Date(row.claimUntil),
+        }));
+    },
+    async published(sessionId: number, claimToken: string) {
+      const row = rows.get(sessionId);
+      if (row?.claimToken === claimToken) {
+        row.published = true;
+        row.claimToken = null;
+        row.claimUntil = null;
+      }
+    },
+    async failed(sessionId: number, claimToken: string) {
+      const row = rows.get(sessionId);
+      if (row?.claimToken === claimToken) {
+        row.claimToken = null;
+        row.claimUntil = null;
+        row.nextAttemptAt = Date.now() + 60_000;
+      }
+    },
+  };
+  // Simulate a separate background process that already claimed the first row.
+  const leased = rows.get(1)!;
+  leased.claimToken = 'background-claim';
+  leased.claimUntil = Date.now() + 150;
+  leased.nextAttemptAt = Date.now() + 150;
+  setTimeout(() => {
+    events.push('ended:1');
+    leased.published = true;
+    leased.claimToken = null;
+    leased.claimUntil = null;
+  }, 70);
+
+  const gate = createSupersededSessionStartGate(outbox, async (payload) => {
+    events.push(`ended:${payload.session_id}`);
+  });
+  await gate({
+    deviceId: 'DEV-1',
+    sessionId: 100,
+    retiredSessionIds: [], // Replayed start: retirement committed before the prior process stopped.
+    timestampMs: now,
+  });
+  events.push('started:100');
+
+  assert.equal(events.filter((event) => event.startsWith('ended:')).length, 57, 'the gate drains beyond one 50-row sweep');
+  assert.equal(events.at(-1), 'started:100', 'replacement is published only after every predecessor closure');
+  assert.equal(rows.get(80)?.published, false, 'another device is not included');
+  assert.equal(rows.get(101)?.published, false, 'a newer session is not included');
 });

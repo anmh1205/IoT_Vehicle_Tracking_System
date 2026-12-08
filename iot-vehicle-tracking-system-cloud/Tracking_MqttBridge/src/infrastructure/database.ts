@@ -54,6 +54,17 @@ export interface PendingSupersededSessionEnd {
   claimToken: string;
 }
 
+export interface SupersededSessionEndScope {
+  deviceId: string;
+  beforeSessionId: number;
+}
+
+export interface PendingSupersededSessionEndState {
+  sessionId: number;
+  nextAttemptAt: Date | string;
+  claimUntil: Date | string | null;
+}
+
 const toIsoTimestamp = (timestampMs: number) => new Date(timestampMs).toISOString();
 const TRANSIENT_HEARTBEAT_SESSION_MAX_RUNTIME_SECONDS = 120;
 const TRANSIENT_HEARTBEAT_SESSION_MAX_DATA_POINTS = 1;
@@ -475,6 +486,7 @@ export const ensureDeviceSession = async (
 export const claimPendingSupersededSessionEnds = async (
   claimToken: string,
   limit = 50,
+  scope?: SupersededSessionEndScope,
 ): Promise<PendingSupersededSessionEnd[]> => {
   const client = await pool.connect();
   try {
@@ -491,6 +503,8 @@ export const claimPendingSupersededSessionEnds = async (
          WHERE published_at IS NULL
            AND next_attempt_at <= NOW()
            AND (claim_until IS NULL OR claim_until <= NOW())
+           AND ($3::varchar IS NULL OR device_id = $3)
+           AND ($4::bigint IS NULL OR session_id < $4)
          ORDER BY created_at, session_id
          LIMIT $1
          FOR UPDATE SKIP LOCKED
@@ -503,7 +517,7 @@ export const claimPendingSupersededSessionEnds = async (
        WHERE outbox.session_id = due.session_id
        RETURNING outbox.session_id, outbox.device_id, outbox.occurred_at,
                  outbox.attempt_count`,
-      [limit, claimToken],
+      [limit, claimToken, scope?.deviceId ?? null, scope?.beforeSessionId ?? null],
     );
     await client.query('COMMIT');
     return claimed.rows.map((row) => ({
@@ -519,6 +533,30 @@ export const claimPendingSupersededSessionEnds = async (
   } finally {
     client.release();
   }
+};
+
+/** Read all outstanding closures that must precede a replacement session. */
+export const findPendingSupersededSessionEnds = async (
+  scope: SupersededSessionEndScope,
+): Promise<PendingSupersededSessionEndState[]> => {
+  const pending = await pool.query<{
+    session_id: number;
+    next_attempt_at: Date | string;
+    claim_until: Date | string | null;
+  }>(
+    `SELECT session_id, next_attempt_at, claim_until
+     FROM device_session_lifecycle_outbox
+     WHERE device_id = $1
+       AND session_id < $2
+       AND published_at IS NULL
+     ORDER BY created_at, session_id`,
+    [scope.deviceId, scope.beforeSessionId],
+  );
+  return pending.rows.map((row) => ({
+    sessionId: row.session_id,
+    nextAttemptAt: row.next_attempt_at,
+    claimUntil: row.claim_until,
+  }));
 };
 
 export const markSupersededSessionEndPublished = async (

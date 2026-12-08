@@ -1,15 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import {
   claimPendingSupersededSessionEnds,
+  findPendingSupersededSessionEnds,
   markSupersededSessionEndFailed,
   markSupersededSessionEndPublished,
   type PendingSupersededSessionEnd,
+  type PendingSupersededSessionEndState,
+  type SupersededSessionEndScope,
 } from '../infrastructure/database';
 import { logger } from '../infrastructure/logger';
 import { publishInternalEventDurable } from '../publishers/internal-event.publisher';
 
 interface SupersededSessionEventInput {
   deviceId: string;
+  sessionId: number;
   retiredSessionIds: number[];
   timestampMs: number;
   messageId?: string;
@@ -18,7 +22,8 @@ interface SupersededSessionEventInput {
 }
 
 interface SessionLifecycleOutbox {
-  claim(claimToken: string, limit: number): Promise<PendingSupersededSessionEnd[]>;
+  claim(claimToken: string, limit: number, scope?: SupersededSessionEndScope): Promise<PendingSupersededSessionEnd[]>;
+  pending(scope: SupersededSessionEndScope): Promise<PendingSupersededSessionEndState[]>;
   published(sessionId: number, claimToken: string): Promise<void>;
   failed(sessionId: number, claimToken: string, attempts: number, error: string): Promise<void>;
 }
@@ -34,9 +39,9 @@ const MAX_BATCH_SIZE = 50;
 export const createSupersededSessionEndFlusher = (
   outbox: SessionLifecycleOutbox,
   publish: SessionEventPublisher,
-) => async (): Promise<number> => {
+) => async (scope?: SupersededSessionEndScope): Promise<number> => {
   const claimToken = randomUUID();
-  const rows = await outbox.claim(claimToken, MAX_BATCH_SIZE);
+  const rows = await outbox.claim(claimToken, MAX_BATCH_SIZE, scope);
   let publishedCount = 0;
   let firstError: unknown;
 
@@ -77,24 +82,51 @@ export const createSupersededSessionEndFlusher = (
   return publishedCount;
 };
 
+/**
+ * The same gate is used by ingress handlers and can be exercised with a
+ * durable repository adapter in focused lifecycle tests.
+ */
+export const createSupersededSessionStartGate = (
+  outbox: SessionLifecycleOutbox,
+  publish: SessionEventPublisher,
+) => {
+  const flushPending = createSupersededSessionEndFlusher(outbox, publish);
+  return async (input: SupersededSessionEventInput): Promise<void> => {
+    const scope = { deviceId: input.deviceId, beforeSessionId: input.sessionId };
+    while (true) {
+      await flushPending(scope);
+      const pending = await outbox.pending(scope);
+      if (pending.length === 0) return;
+
+      // A background flusher may hold an older claim, or a previous attempt may
+      // be in backoff. Wait for that durable row to settle before the new start
+      // can publish; replaying a start uses the same predecessor barrier.
+      const nextAt = Math.min(...pending.map((row) => {
+        const nextAttemptAt = new Date(row.nextAttemptAt).getTime();
+        const claimUntil = row.claimUntil === null ? 0 : new Date(row.claimUntil).getTime();
+        return Math.max(nextAttemptAt, claimUntil);
+      }));
+      await new Promise((resolve) => setTimeout(resolve, Math.max(25, Math.min(1_000, nextAt - Date.now()))));
+    }
+  };
+};
+
+const sessionLifecycleOutbox: SessionLifecycleOutbox = {
+  claim: claimPendingSupersededSessionEnds,
+  pending: findPendingSupersededSessionEnds,
+  published: markSupersededSessionEndPublished,
+  failed: markSupersededSessionEndFailed,
+};
+
 const flushPending = createSupersededSessionEndFlusher(
-  {
-    claim: claimPendingSupersededSessionEnds,
-    published: markSupersededSessionEndPublished,
-    failed: markSupersededSessionEndFailed,
-  },
+  sessionLifecycleOutbox,
   (payload) => publishInternalEventDurable('session', payload),
 );
 
-/**
- * Kept as the handler-facing API. The committed outbox, rather than the
- * in-memory retired IDs, is authoritative so replay and restart can recover.
- */
-export const publishSupersededSessionEnds = async (
-  _input: SupersededSessionEventInput,
-): Promise<void> => {
-  await flushPending();
-};
+export const publishSupersededSessionEnds = createSupersededSessionStartGate(
+  sessionLifecycleOutbox,
+  (payload) => publishInternalEventDurable('session', payload),
+);
 
 let retryTimer: NodeJS.Timeout | undefined;
 let flushInProgress = false;

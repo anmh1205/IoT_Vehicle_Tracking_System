@@ -1,7 +1,9 @@
 -- Keep superseded-session closures durable across Bridge crashes and MQTT errors.
 CREATE TABLE IF NOT EXISTS device_session_lifecycle_outbox (
-    session_id BIGINT PRIMARY KEY REFERENCES device_sessions(id) ON DELETE CASCADE,
-    device_id VARCHAR(50) NOT NULL REFERENCES devices(device_id) ON DELETE CASCADE,
+    -- This is a durable event journal: parent cleanup must not erase an
+    -- unpublished closure before the broker accepts it.
+    session_id BIGINT PRIMARY KEY,
+    device_id VARCHAR(50) NOT NULL,
     occurred_at TIMESTAMPTZ NOT NULL,
     attempt_count INT NOT NULL DEFAULT 0,
     next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
