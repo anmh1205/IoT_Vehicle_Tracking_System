@@ -1,4 +1,4 @@
-import { connectMqtt, disconnectMqtt, getClient } from './mqtt/client';
+import { connectMqtt, connectPublisherMqtt, disconnectMqtt, getClient, getPublisherClient } from './mqtt/client';
 import { trackDeviceSubscriptions } from './mqtt/subscriptions';
 import { installBridgeIngress } from './mqtt/ingress';
 import { handleRawData, handleRawDataBatch } from './handlers/rawdata.handler';
@@ -24,7 +24,7 @@ const bridgeHealthState = {
 };
 
 const getBridgeHealthSnapshot = () => {
-  const mqttConnected = Boolean(getClient()?.connected);
+  const mqttConnected = Boolean(getClient()?.connected) && Boolean(getPublisherClient()?.connected);
 
   return {
     status:
@@ -131,6 +131,10 @@ const main = async (): Promise<void> => {
     port: appConfig.healthPort,
     getSnapshot: getBridgeHealthSnapshot,
   });
+
+  // Device handlers await internal-event PUBACKs, which must arrive on a
+  // connection whose incoming stream is not held by a device QoS1 packet.
+  await connectPublisherMqtt();
 
   // The MQTT connection may deliver queued QoS1 packets as soon as the
   // persistent session is resumed. Register app processing before that point.

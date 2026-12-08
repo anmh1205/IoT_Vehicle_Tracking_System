@@ -6,7 +6,7 @@ import { getStatus, setStatus } from '../src/cache/device-state.cache';
 import { handleRawDataBatch } from '../src/handlers/rawdata.handler';
 import { logger } from '../src/infrastructure/logger';
 import { pool } from '../src/infrastructure/pool';
-import { connectMqtt, disconnectMqtt } from '../src/mqtt/client';
+import { connectMqtt, connectPublisherMqtt, disconnectMqtt } from '../src/mqtt/client';
 import { INTERNAL_TOPICS } from '../src/constants/topics';
 
 const deviceId = 'raw-batch-test-device';
@@ -78,6 +78,7 @@ test('batch validates and authenticates each record in order and forwards only h
   const messages = t.mock.method(logger, 'info', () => {});
   const warnings = t.mock.method(logger, 'warn', () => {});
   setStatus(deviceId, 'online', { lastPayloadTimestampMs: timestamp, lastSeqNo: 0 });
+  await connectPublisherMqtt();
   await connectMqtt();
   try {
     await handleRawDataBatch(deviceId, envelope([
