@@ -7,6 +7,10 @@ import { handleEvent } from './handlers/event.handler';
 import { handleFirmware } from './handlers/firmware.handler';
 import { publishInternalEventDurable } from './publishers/internal-event.publisher';
 import { startBatchWriter, stopBatchWriter } from './services/batch-writer.service';
+import {
+  startSupersededSessionEndRecovery,
+  stopSupersededSessionEndRecovery,
+} from './services/session-lifecycle.service';
 import { startBridgeHealthServer, stopBridgeHealthServer } from './services/bridge-health.service';
 import { closePool } from './infrastructure/database';
 import { logger } from './infrastructure/logger';
@@ -135,6 +139,9 @@ const main = async (): Promise<void> => {
   // Device handlers await internal-event PUBACKs, which must arrive on a
   // connection whose incoming stream is not held by a device QoS1 packet.
   await connectPublisherMqtt();
+  // Drain committed lifecycle rows before the persistent device subscription
+  // resumes and delivers replacement session starts.
+  await startSupersededSessionEndRecovery();
 
   // The MQTT connection may deliver queued QoS1 packets as soon as the
   // persistent session is resumed. Register app processing before that point.
@@ -180,6 +187,7 @@ const shutdown = async (signal: string): Promise<void> => {
   logger.info({ signal, event: 'bridge_shutdown_started' }, 'MQTT bridge shutdown started');
   bridgeHealthState.shuttingDown = true;
   bridgeHealthState.subscriptionsReady = false;
+  stopSupersededSessionEndRecovery();
 
   try {
     await disconnectMqtt();
