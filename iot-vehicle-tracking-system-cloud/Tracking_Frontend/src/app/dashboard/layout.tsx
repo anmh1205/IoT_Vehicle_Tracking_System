@@ -23,7 +23,7 @@ const DashboardLayout = async ({ children }: { children: React.ReactNode }) => {
     <KBar>
       <SidebarProvider defaultOpen={defaultOpen}>
         <AppSidebar />
-        <SidebarInset className="min-h-[100dvh]">
+        <SidebarInset className="min-h-[100dvh] has-[[data-viewport-map]]:h-dvh has-[[data-viewport-map]]:overflow-hidden">
           <ConnectionBanner />
           <header className="relative z-[var(--layer-header)] flex h-16 shrink-0 items-center justify-between gap-2 border-b/60 bg-background/95 backdrop-blur transition-[width,height] ease-linear group-has-[[data-collapsible=icon]]/sidebar-wrapper:h-12">
             <div className="flex min-w-0 items-center gap-2 pl-3 sm:pl-4">

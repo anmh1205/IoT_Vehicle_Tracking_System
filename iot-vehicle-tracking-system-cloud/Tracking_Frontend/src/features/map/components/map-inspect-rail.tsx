@@ -91,6 +91,7 @@ const formatErrorCodeValue = (value: number | null | undefined) =>
 
 export const MapInspectRail = ({
   device,
+  railRef,
   allowedZone,
   allowedZoneLoading = false,
   showAllowedZone = false,
@@ -101,6 +102,7 @@ export const MapInspectRail = ({
   onToggleAllowedZoneVisibility,
 }: {
   device: DevicePosition | null;
+  railRef?: (element: HTMLDivElement | null) => void;
   allowedZone?: VehicleZone | null;
   allowedZoneLoading?: boolean;
   showAllowedZone?: boolean;
@@ -140,7 +142,7 @@ export const MapInspectRail = ({
   ];
 
   return (
-    <div className="pointer-events-none absolute inset-y-0 right-0 z-[var(--layer-map-overlay)] hidden md:flex">
+    <div ref={railRef} data-map-inspect-rail className="pointer-events-none absolute inset-y-0 right-0 z-[var(--layer-map-overlay)] hidden md:flex">
       <TooltipProvider delayDuration={120}>
         <aside
           className={cn(

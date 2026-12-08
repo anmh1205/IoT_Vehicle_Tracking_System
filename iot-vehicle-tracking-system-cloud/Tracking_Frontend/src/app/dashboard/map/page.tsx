@@ -38,12 +38,13 @@ const MapPage = () => {
 
   return (
     <section
+      data-viewport-map
       aria-label="Bản đồ theo dõi"
       className="flex min-h-0 flex-1 overflow-hidden"
     >
       <div className="flex min-h-0 flex-1">
         {showDesktopBrowsePanel ? (
-          <div className="hidden md:block md:w-[min(26vw,340px)]">
+          <div className="hidden min-h-0 md:block md:w-[min(26vw,340px)]">
             <DeviceListPanel />
           </div>
         ) : null}
