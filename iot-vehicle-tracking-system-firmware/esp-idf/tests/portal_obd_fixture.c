@@ -81,10 +81,17 @@ int main(void)
     assert(s_starts == 1u);
     app_fsm_actions_execute(&out, &fsm, &axes, &cfg);
     assert(s_starts == 1u);
+    /* Ignition is inferred from OBD, so a parked device keeps looking for the adapter. */
     fsm.state = IVTS_ST_PARKED;
+    axes.ign = IVTS_IGN_OFF;
     s_stopped = true;
     app_fsm_actions_execute(&out, &fsm, &axes, &cfg);
-    assert(s_starts == 1u);
+    assert(s_starts == 2u);
+    /* Sleep owns the radio until wake. */
+    fsm.state = IVTS_ST_SLEEP;
+    s_stopped = true;
+    app_fsm_actions_execute(&out, &fsm, &axes, &cfg);
+    assert(s_starts == 2u);
 
     fsm = (ivts_fsm_t){.state = IVTS_ST_SLEEP, .sleep_mode = IVTS_SLEEP_DEEP};
     out.actions = IVTS_ACT_SLEEP | IVTS_ACT_CUTOFF;

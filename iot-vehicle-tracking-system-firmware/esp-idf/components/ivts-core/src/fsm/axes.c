@@ -17,23 +17,43 @@ void ivts_axes_init(ivts_axes_t *a)
     a->last_motion_ms = 0;
 }
 
-bool ivts_axes_on_power(ivts_axes_t *a, const ivts_axes_cfg_t *c, uint16_t vehicle_mv, ivts_ms_t now)
+/** @brief Classify one OBD observation. UNKNOWN means it does not decide ignition. */
+static ivts_ignition_t obd_raw_ignition(bool ble_connected, bool elm_ready, ivts_ecu_state_t ecu)
 {
-    uint16_t off_below =
-        (c->hysteresis_mv < c->on_threshold_mv) ? (uint16_t)(c->on_threshold_mv - c->hysteresis_mv) : 0u;
-    ivts_ignition_t raw;
-    if (vehicle_mv >= c->on_threshold_mv)
+    if (!ble_connected)
     {
-        raw = IVTS_IGN_ON;
+        return ecu == IVTS_ECU_DISCONNECTED ? IVTS_IGN_OFF : IVTS_IGN_UNKNOWN;
     }
-    else if (vehicle_mv < off_below)
+    if (!elm_ready)
     {
-        raw = IVTS_IGN_OFF;
+        return IVTS_IGN_UNKNOWN;
     }
-    else
+    switch (ecu)
     {
-        /* Keep the current ignition state in the hysteresis band. The initial default is OFF. */
-        raw = (a->ign == IVTS_IGN_UNKNOWN) ? IVTS_IGN_OFF : a->ign;
+    case IVTS_ECU_LIVE:
+        return IVTS_IGN_ON;
+    case IVTS_ECU_STOPPED:
+    case IVTS_ECU_NO_DATA:
+        return IVTS_IGN_OFF;
+    case IVTS_ECU_UNKNOWN:
+    case IVTS_ECU_DISCONNECTED:
+        break;
+    }
+    return IVTS_IGN_UNKNOWN;
+}
+
+bool ivts_axes_on_obd(ivts_axes_t *a, const ivts_axes_cfg_t *c, bool ble_connected, bool elm_ready,
+                      ivts_ecu_state_t ecu, ivts_ms_t now)
+{
+    ivts_ignition_t raw = obd_raw_ignition(ble_connected, elm_ready, ecu);
+    if (raw == IVTS_IGN_UNKNOWN)
+    {
+        /* Undecided: let a pending candidate keep running its hold interval. */
+        raw = a->candidate;
+        if (raw == IVTS_IGN_UNKNOWN)
+        {
+            return false;
+        }
     }
 
     if (raw != a->candidate)

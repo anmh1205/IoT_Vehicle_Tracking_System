@@ -145,9 +145,9 @@ export const handleFirmware = async (
     try {
       await pool.query(
         `UPDATE devices
-         SET firmware_version = $2,
+         SET firmware_version = $2::varchar,
              target_firmware_version = CASE
-               WHEN target_firmware_version = $2 THEN NULL
+               WHEN target_firmware_version = $2::varchar THEN NULL
                ELSE target_firmware_version
              END,
              updated_at = NOW()
@@ -367,9 +367,9 @@ export const handleFirmware = async (
        */
       await client.query(
         `UPDATE devices
-         SET firmware_version = $2,
+         SET firmware_version = $2::varchar,
              target_firmware_version = CASE
-               WHEN target_firmware_version = $2 OR target_firmware_version = $3 THEN NULL
+               WHEN target_firmware_version = $2::varchar OR target_firmware_version = $3 THEN NULL
                ELSE target_firmware_version
              END,
              updated_at = NOW()

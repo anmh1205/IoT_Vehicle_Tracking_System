@@ -45,4 +45,4 @@ device and message identity, independently of batch boundaries.
 
 ### Voltage cutoff policy
 
-Ignition ON remains the vehicle-voltage threshold (13,000 mV default); ignition axes preserve their configured hysteresis and debounce. The app-side cutoff request enters below 12,000 mV with ignition OFF, clears an unentered request at 12,500 mV, and chooses timer-only deep sleep after safe boundary/publish work. A retained cutoff exits only above the ignition ON threshold. Threshold, request hysteresis and timer period are build-time Kconfig settings.
+Ignition follows the OBD link (`ivts_axes_on_obd`): connected BLE, ready ELM327 and a live ECU is ON; BLE loss, ECU STOPPED or NO_DATA is OFF, with ON/OFF hold debounce, and undecided states change nothing. The app-side cutoff request enters below 12,000 mV with ignition OFF, clears an unentered request at 12,500 mV, and chooses timer-only deep sleep after safe boundary/publish work. A retained cutoff exits only above `ignition_adc_threshold_mv`. Threshold, request hysteresis and timer period are build-time Kconfig settings.

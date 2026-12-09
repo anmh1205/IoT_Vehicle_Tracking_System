@@ -15,8 +15,6 @@
 /** @brief Caller-owned ignition debounce and motion timing policy. */
 typedef struct
 {
-    uint16_t on_threshold_mv; /**< Minimum vehicle voltage for an ignition ON candidate. */
-    uint16_t hysteresis_mv; /**< Hysteresis width in mV. The OFF boundary is clamped to zero. */
     uint32_t on_hold_ms; /**< Stable interval before transition to ignition ON. */
     uint32_t off_hold_ms; /**< Stable interval before transition to ignition OFF. */
     uint32_t motion_quiet_ms; /**< Time without a motion interrupt before switching to STATIONARY. */
@@ -41,21 +39,30 @@ typedef struct
 void ivts_axes_init(ivts_axes_t *a);
 
 /**
- * @brief Apply one vehicle supply voltage measurement.
+ * @brief Apply the latest OBD Bluetooth, ELM327 and ECU observation to ignition.
  *
- * The first sample sets ignition immediately. An initial reading in the hysteresis band sets OFF.
- * Later candidates must persist across the configured hold interval. The band keeps the current state.
+ * ON requires a connected BLE link, a ready ELM327 and a live ECU. OFF is a disconnected BLE link, or a
+ * ready ELM327 whose ECU reports STOPPED or NO_DATA. Every other combination (for example the adapter
+ * still connecting or the ECU not yet classified) is undecided: it never starts a transition and does not
+ * cancel one already pending. Call it on every power tick as well as on link changes so the hold interval
+ * can elapse without a new OBD event.
+ *
+ * The first decided observation sets ignition immediately. Later candidates must persist across the
+ * configured hold interval.
  *
  * @param[in,out] a Required initialized axis state.
- * @param c Required borrowed threshold and hold settings.
- * @param vehicle_mv Vehicle supply reading in millivolts.
+ * @param c Required borrowed hold settings.
+ * @param ble_connected True when the OBD BLE link is connected.
+ * @param elm_ready True when the ELM327 accepted its initialization.
+ * @param ecu Latest ECU state reported by the OBD adapter.
  * @param now Current monotonic milliseconds since boot.
  * @retval true The debounced ignition changes.
  * @retval false Ignition is unchanged. The candidate and its start time can still change.
  *
  * @note Context: App task. Blocking: non-blocking.
  */
-bool ivts_axes_on_power(ivts_axes_t *a, const ivts_axes_cfg_t *c, uint16_t vehicle_mv, ivts_ms_t now);
+bool ivts_axes_on_obd(ivts_axes_t *a, const ivts_axes_cfg_t *c, bool ble_connected, bool elm_ready,
+                      ivts_ecu_state_t ecu, ivts_ms_t now);
 
 /**
  * @brief Record an IMU motion interrupt.

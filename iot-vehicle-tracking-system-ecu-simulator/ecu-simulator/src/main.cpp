@@ -12,6 +12,12 @@ char s_command_buffer[32] = {0};
 uint8_t s_command_length = 0;
 bool s_command_overflow = false;
 bool s_can_ready = false;
+// Ignition switch: ON while pin 8 or 9 (INPUT_PULLUP) is tied to GND, OFF while both float high.
+constexpr uint8_t k_ign_pins[] = {8, 9};
+constexpr uint32_t k_ign_debounce_ms = 50;
+bool s_ign_pin_on = false;
+bool s_ign_pin_candidate = false;
+uint32_t s_ign_pin_changed_ms = 0;
 uint32_t s_last_can_init = 0;
 #ifndef IVTS_MCP2515_CLOCK
 #define IVTS_MCP2515_CLOCK MCP_8MHZ
@@ -116,6 +122,41 @@ void handle_serial_command(const char *command) {
   Serial.println(command);
 }
 
+bool read_ignition_pins() {
+  for (uint8_t pin : k_ign_pins) {
+    if (digitalRead(pin) == LOW) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void init_ignition_pins() {
+  for (uint8_t pin : k_ign_pins) {
+    pinMode(pin, INPUT_PULLUP);
+  }
+  s_ign_pin_on = read_ignition_pins();
+  s_ign_pin_candidate = s_ign_pin_on;
+  s_ign_pin_changed_ms = millis();
+  ecu_model_force_ignition(s_ign_pin_on);
+}
+
+// The pins are the ignition source of truth: the model follows them after a short debounce.
+void poll_ignition_pins() {
+  const uint32_t now = millis();
+  const bool level = read_ignition_pins();
+  if (level != s_ign_pin_candidate) {
+    s_ign_pin_candidate = level;
+    s_ign_pin_changed_ms = now;
+  }
+  if (s_ign_pin_candidate != s_ign_pin_on && now - s_ign_pin_changed_ms >= k_ign_debounce_ms) {
+    s_ign_pin_on = s_ign_pin_candidate;
+  }
+  if (ecu_model_is_ignition_on() != s_ign_pin_on) {
+    ecu_model_force_ignition(s_ign_pin_on);
+  }
+}
+
 void poll_serial_commands() {
   while (Serial.available() > 0) {
     char ch = static_cast<char>(Serial.read());
@@ -151,11 +192,13 @@ void poll_serial_commands() {
 void setup() {
   Serial.begin(115200);
   ecu_model_begin();
+  init_ignition_pins();
   init_can();
 }
 
 void loop() {
   poll_serial_commands();
+  poll_ignition_pins();
   ecu_model_tick();
   if (s_can_ready) {
     obd_can_poll();

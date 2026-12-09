@@ -16,7 +16,6 @@
 #define CONFIG_IVTS_MQTT_PASS "" /**< Test-only application setting used by host fixtures. */
 #define CONFIG_IVTS_APN "test" /**< Test-only application setting used by host fixtures. */
 #define CONFIG_IVTS_IGNITION_ON_HOLD_MS 1500 /**< Test-only application setting used by host fixtures. */
-#define CONFIG_IVTS_IGNITION_HYST_MV 500 /**< Test-only application setting used by host fixtures. */
 #define CONFIG_IVTS_POWER_SAMPLE_MS 500 /**< Test-only application setting used by host fixtures. */
 #define CONFIG_IVTS_CUTOFF_THRESHOLD_MV 12000 /**< Test-only low-voltage cutoff setting. */
 #define CONFIG_IVTS_CUTOFF_HYST_MV 500 /**< Test-only cutoff hysteresis setting. */

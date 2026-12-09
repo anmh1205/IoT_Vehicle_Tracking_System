@@ -82,7 +82,7 @@ typedef struct
     uint16_t ignition_off_hold_ms; /**< Ignition OFF debounce, 1000 through 60000 milliseconds. */
     uint16_t alarm_timeout_s; /**< Minimum alarm residence, 30 through 3600 seconds. */
     uint16_t ota_min_battery_mv; /**< Minimum device supply for OTA, 3300 through 4500 millivolts. */
-    uint16_t ignition_adc_threshold_mv; /**< Ignition ON threshold, 11000 to 15000 mV. */
+    uint16_t ignition_adc_threshold_mv; /**< Cutoff-latch release level at boot, 11000 to 15000 mV. */
     bool sleep_enabled; /**< True to permit hardware sleep. False selects simulated sleep. */
     bool imu_wakeup_enabled; /**< True to permit waking on IMU motion. */
     bool command_subscribe_enabled; /**< True to enable the modem command subscription. */

@@ -102,10 +102,6 @@ menu "IVTS"
         int "Debounce ignition OFF->ON (ms)"
         range 0 10000
         default 1500
-    config IVTS_IGNITION_HYST_MV
-        int "Dải trễ ignition (mV)"
-        range 0 3000
-        default 500
     config IVTS_POWER_SAMPLE_MS
         int "Chu kỳ lấy mẫu ADC nguồn (ms)"
         range 100 10000

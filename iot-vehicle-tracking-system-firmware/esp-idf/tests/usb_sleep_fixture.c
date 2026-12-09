@@ -108,9 +108,9 @@ static void check_cutoff(void)
     ivts_fsm_out_t out;
 
     ivts_axes_t axes;
-    ivts_axes_cfg_t axes_cfg = {.on_threshold_mv = 13000u, .hysteresis_mv = 500u};
+    ivts_axes_cfg_t axes_cfg = {0};
     ivts_axes_init(&axes);
-    (void)ivts_axes_on_power(&axes, &axes_cfg, 12200u, 1u);
+    (void)ivts_axes_on_obd(&axes, &axes_cfg, false, false, IVTS_ECU_DISCONNECTED, 1u);
     assert(axes.ign == IVTS_IGN_OFF); /* IGN OFF remains meaningful with the 12 V feed present. */
 
     /* A short 9.5 V cranking dip cannot request cutoff. */
