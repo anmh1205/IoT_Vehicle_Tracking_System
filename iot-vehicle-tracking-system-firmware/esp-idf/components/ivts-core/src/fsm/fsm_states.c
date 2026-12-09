@@ -181,13 +181,12 @@ static void step_check_ign(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivt
     }
 }
 
-/** @brief Schedule driving RAW and status, or stop OBD when ignition turns off. */
+/** @brief Schedule driving RAW and status, or park when ignition turns off. OBD keeps running to see it return. */
 static void step_driving(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivts_fsm_in_t *in, ivts_fsm_out_t *out)
 {
     if (in->ignition == IVTS_IGN_OFF)
     {
         go(fsm, out, IVTS_ST_PARKED, in->now);
-        out->actions |= IVTS_ACT_OBD_STOP;
         return;
     }
     periodic_raw(fsm, out, in->now, cfg->tracking_ms);
@@ -236,7 +235,6 @@ static void step_alarm(ivts_fsm_t *fsm, const ivts_fsm_cfg_t *cfg, const ivts_fs
     if (in->cutoff_requested)
     {
         go(fsm, out, IVTS_ST_PARKED, in->now);
-        out->actions |= IVTS_ACT_OBD_STOP;
         return;
     }
     periodic_raw(fsm, out, in->now, cfg->alarm_ms);

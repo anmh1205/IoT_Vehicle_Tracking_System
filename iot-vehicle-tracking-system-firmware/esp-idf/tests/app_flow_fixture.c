@@ -612,17 +612,20 @@ ivts_err_t obd_init(const obd_cfg_t *cfg)
     assert(cfg->task_prio == 4u && cfg->task_stack == 4096u);
     return IVTS_OK;
 }
+static bool s_obd_running;
 ivts_err_t obd_start(void)
 {
     s_obd_starts++;
+    s_obd_running = true;
     return IVTS_OK;
 }
 ivts_err_t obd_stop(void)
 {
     s_obd_stops++;
+    s_obd_running = false;
     return IVTS_OK;
 }
-bool obd_is_stopped(void) { return true; }
+bool obd_is_stopped(void) { return !s_obd_running; }
 ivts_err_t obd_diag_copy(ivts_obd_readiness_t *readiness, ivts_dtc_list_t *stored, ivts_dtc_list_t *pending,
                          ivts_dtc_list_t *permanent)
 {
@@ -676,9 +679,14 @@ bool ota_progress_take(ivts_event_t *ev)
     return true;
 }
 
-/** @brief Post an ignition-relevant voltage sample into the app queue. */
+/** @brief Post the OBD link state that decides ignition, then the power tick that evaluates it. */
 static void power_sample(bool ignition_on)
 {
+    ivts_event_t link = {.type = IVTS_EV_OBD_LINK};
+    link.u.obd_link.connected = ignition_on ? 1u : 0u;
+    link.u.obd_link.elm_ready = ignition_on ? 1u : 0u;
+    link.u.obd_link.ecu = ignition_on ? IVTS_ECU_LIVE : IVTS_ECU_DISCONNECTED;
+    post(link);
     ivts_event_t event = {.type = IVTS_EV_POWER_SAMPLE};
     event.u.power.vehicle_mv = ignition_on ? 14000u : 0u;
     event.u.power.device_mv = 4200u;
@@ -1708,9 +1716,10 @@ static void sleep_blocked(unsigned tick)
     }
 }
 
-/** @brief Post an engine-off vehicle supply sample in millivolts. */
+/** @brief Post an engine-off vehicle supply sample in millivolts with the OBD link reporting no adapter. */
 static void vehicle_sample(uint16_t vehicle_mv)
 {
+    post((ivts_event_t){.type = IVTS_EV_OBD_LINK, .u.obd_link = {.ecu = IVTS_ECU_DISCONNECTED}});
     ivts_event_t event = {.type = IVTS_EV_POWER_SAMPLE};
     event.u.power.vehicle_mv = vehicle_mv;
     event.u.power.device_mv = 4200u;
@@ -1909,11 +1918,12 @@ static void fake_sleep(unsigned tick)
         if (timer)
         {
             assert(app_telemetry_view()->device_state == IVTS_DEV_ACTIVE);
-            assert(s_obd_starts == 0u && !s_gnss_enabled);
+            /* OBD is sought again after a timer wake so ignition can be inferred, but GNSS stays off. */
+            assert(s_obd_running && !s_gnss_enabled);
         }
         else
         {
-            assert(app_telemetry_view()->ignition == IVTS_IGN_ON && s_obd_starts == 1u);
+            assert(app_telemetry_view()->ignition == IVTS_IGN_ON && s_obd_running);
             assert(s_gnss_enabled && s_gnss_period_ms == 1000u);
         }
         assert(s_sleep_calls == 0u);

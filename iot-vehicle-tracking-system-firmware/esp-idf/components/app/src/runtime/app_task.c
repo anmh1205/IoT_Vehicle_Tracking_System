@@ -142,11 +142,17 @@ void app_task_set_config(const ivts_axes_cfg_t *axes_cfg, const ivts_fsm_cfg_t *
 
 void app_task_on_power_sample(uint16_t vehicle_mv)
 {
+    /* Ignition follows the OBD link; the vehicle voltage only feeds the low-voltage cutoff. The power
+     * tick re-evaluates it so the hold interval elapses even when no OBD link event arrives. */
+    const ivts_telemetry_t *obd = app_telemetry_view();
     ivts_ignition_t before = s_axes.ign;
-    if (ivts_axes_on_power(&s_axes, &s_axes_cfg, vehicle_mv, app_now()))
+    if (ivts_axes_on_obd(&s_axes, &s_axes_cfg, obd->obd_ble_connected, obd->obd_elm_ready, obd->obd_ecu_state,
+                         app_now()))
     {
-        IVTS_LOGI(APP_TAG, "ignition %s -> %s vehicle=%u.%02uV", ivts_ignition_name(before),
-                  ivts_ignition_name(s_axes.ign), (unsigned)(vehicle_mv / 1000u), (unsigned)(vehicle_mv % 1000u / 10u));
+        IVTS_LOGI(APP_TAG, "ignition %s -> %s ble=%s elm=%s ecu=%s vehicle=%u.%02uV", ivts_ignition_name(before),
+                  ivts_ignition_name(s_axes.ign), IVTS_LOG_YES(obd->obd_ble_connected),
+                  IVTS_LOG_YES(obd->obd_elm_ready), ivts_ecu_name(obd->obd_ecu_state), (unsigned)(vehicle_mv / 1000u),
+                  (unsigned)(vehicle_mv % 1000u / 10u));
     }
     if (before != IVTS_IGN_ON && s_axes.ign == IVTS_IGN_ON)
     {

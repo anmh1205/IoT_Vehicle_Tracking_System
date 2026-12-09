@@ -20,8 +20,6 @@ void app_config_apply(const ivts_config_t *c)
     real_sleep = false;
 #endif
     const ivts_axes_cfg_t axes_cfg = {
-        .on_threshold_mv = c->ignition_adc_threshold_mv,
-        .hysteresis_mv = CONFIG_IVTS_IGNITION_HYST_MV,
         .on_hold_ms = CONFIG_IVTS_IGNITION_ON_HOLD_MS,
         .off_hold_ms = c->ignition_off_hold_ms,
         .motion_quiet_ms = MOTION_QUIET_MS,

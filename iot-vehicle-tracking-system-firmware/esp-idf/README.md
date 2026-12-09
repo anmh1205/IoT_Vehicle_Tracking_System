@@ -50,8 +50,12 @@ at boot independently of these explicit FSM sleep choices.
 ## Vehicle supply and low-voltage cutoff
 
 P1 is a constant, always-on +12 V battery input. Ignition is inferred from the
-vehicle-voltage ADC sample: the configured default ON threshold remains 13,000 mV,
-with the existing 500 mV hysteresis and ignition debounce. IGN OFF closes the
+OBD link, not from voltage: ON needs a connected BLE link, a ready ELM327 and a live
+ECU; BLE loss, ECU STOPPED or NO_DATA gives OFF, each debounced, and undecided states
+(adapter connecting, ECU unclassified) leave it unchanged. The OBD session runs in
+every awake state, so ignition ON after sleep is noticed on the next timer or motion
+wake. The vehicle ADC only measures and reports `vehicle_battery` and feeds the
+cutoff. IGN OFF closes the
 current trip session and enters parked policy while the board remains powered; it
 does not imply that vehicle power disappeared.
 
@@ -66,8 +70,8 @@ enters deep sleep with timer wake only. `CONFIG_IVTS_CUTOFF_WAKE_S` defaults to
 acquisition within T5's 60 s sample interval. Confirm this budget on hardware. A
 CRC-protected NVS latch survives brownout and reset;
 on timer wake, startup reads the vehicle ADC before modem initialization. It stays
-in cutoff through 13,000 mV and resumes normal startup only above the configured
-ignition ON threshold. The cutoff state is logged locally; no cloud status/event
+in cutoff through 13,000 mV and resumes normal startup only above `ignition_adc_threshold_mv`
+(now only the latch-release level). The cutoff state is logged locally; no cloud status/event
 field was added.
 
 First-party C/H sources use `.clang-format`: Allman function/control braces,

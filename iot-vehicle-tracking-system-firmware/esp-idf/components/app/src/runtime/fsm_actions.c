@@ -27,14 +27,12 @@ void app_fsm_actions_execute(const ivts_fsm_out_t *o, ivts_fsm_t *fsm, ivts_axes
     }
     app_gnss_arbiter_set_period(fsm->state == IVTS_ST_DRIVING && axes->ign == IVTS_IGN_ON);
     app_gnss_arbiter_apply(o->actions, fsm->state != IVTS_ST_SLEEP && app_cmd_needs_gnss());
-    bool driving_needs_obd = fsm->state == IVTS_ST_DRIVING && axes->ign == IVTS_IGN_ON && obd_is_stopped();
-    if (((o->actions & IVTS_ACT_OBD_START) || driving_needs_obd) && !app_portal_reserves_radio())
+    /* Ignition is inferred from the OBD link, so the adapter must be sought in every awake state. Sleep
+     * entry stops it; the portal reservation and sleep keep it down until wake. */
+    bool awake_needs_obd = fsm->state != IVTS_ST_SLEEP && obd_is_stopped();
+    if (((o->actions & IVTS_ACT_OBD_START) || awake_needs_obd) && !app_portal_reserves_radio())
     {
         (void)obd_start();
-    }
-    if (o->actions & IVTS_ACT_OBD_STOP)
-    {
-        (void)obd_stop();
     }
     if (o->actions & IVTS_ACT_PUBLISH_STATUS)
     {

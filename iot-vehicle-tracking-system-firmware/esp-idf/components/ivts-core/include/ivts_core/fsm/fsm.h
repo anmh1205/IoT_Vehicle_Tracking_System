@@ -62,8 +62,7 @@ typedef struct
 #define IVTS_ACT_PUBLISH_STATUS (1u << 1) /**< Publish one status message. */
 #define IVTS_ACT_GNSS_ON (1u << 2) /**< Request GNSS activation. */
 #define IVTS_ACT_GNSS_OFF (1u << 3) /**< Request GNSS deactivation. */
-#define IVTS_ACT_OBD_START (1u << 4) /**< Request the OBD session to start. */
-#define IVTS_ACT_OBD_STOP (1u << 5) /**< Request the OBD session to stop. */
+#define IVTS_ACT_OBD_START (1u << 4) /**< Request the OBD session to start. Sleep entry stops it. */
 #define IVTS_ACT_SLEEP (1u << 6) /**< Enter the sleep mode with the duration and motion-wake flag in the output. */
 #define IVTS_ACT_REPLAY (1u << 7) /**< Request offline replay. The app suppresses duplicate requests. */
 #define IVTS_ACT_WAKE (1u << 8) /**< Resume peripherals after a simulated wake. */
