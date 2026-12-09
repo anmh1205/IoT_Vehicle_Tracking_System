@@ -3,7 +3,7 @@
  * @brief Application effects requested by the platform-independent FSM.
  *
  * The app task reconciles GNSS, applies OBD requests and handles status intent before sleep.
- * When it continues running, it services the control outbox before ordinary replay and live RAW capture.
+ * When it continues running, it services the control outbox before live RAW capture and batched replay.
  * The FSM chooses the actions and adapters own hardware I/O.
  */
 #include "runtime/runtime.h"
@@ -50,6 +50,8 @@ void app_fsm_actions_execute(const ivts_fsm_out_t *o, ivts_fsm_t *fsm, ivts_axes
             fsm->entered_ms = app_now();
             return;
         }
+        /* A live capture still waiting for the publish slot must survive sleep on SD. */
+        app_messages_park_pending_live();
         app_sleep_enter(o, fsm, axes, axes_cfg);
         return;
     }
@@ -58,13 +60,10 @@ void app_fsm_actions_execute(const ivts_fsm_out_t *o, ivts_fsm_t *fsm, ivts_axes
         return;
     }
     app_outbox_tick(fsm->state == IVTS_ST_HEARTBEAT || !app_device_tracking_enabled());
-    /* Give ready replay the first RAW slot while a backlog exists. Live capture still stages in FIFO order. */
-    if (o->actions & IVTS_ACT_REPLAY)
-    {
-        app_replay_tick();
-    }
     if ((o->actions & IVTS_ACT_PUBLISH_RAW) && (fsm->state != IVTS_ST_DRIVING || app_device_tracking_enabled()))
     {
         app_messages_publish_live_record();
     }
+    /* Live RAW leads; batched replay of the offline backlog alternates the slot with it. */
+    app_messages_service_raw((o->actions & IVTS_ACT_REPLAY) != 0u);
 }

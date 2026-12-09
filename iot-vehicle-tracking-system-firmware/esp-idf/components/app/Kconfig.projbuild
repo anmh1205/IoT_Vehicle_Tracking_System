@@ -45,6 +45,24 @@ menu "IVTS"
             default "internet"
     endmenu
 
+    config IVTS_REPLAY_BATCH_MIN
+        int "Minimum offline records per replay batch"
+        range 1 32
+        default 8
+        help
+            Ordinary replay of the SD backlog waits until this many records are
+            pending, or until IVTS_REPLAY_BATCH_MAX_WAIT_MS passes, before it
+            publishes a batch. Live RAW keeps publishing meanwhile. A session
+            boundary flush never waits.
+
+    config IVTS_REPLAY_BATCH_MAX_WAIT_MS
+        int "Maximum wait for a fuller replay batch (ms)"
+        range 0 60000
+        default 4000
+        help
+            Longest time a backlog smaller than IVTS_REPLAY_BATCH_MIN waits
+            before replay publishes it anyway.
+
     config IVTS_FORCE_FAKE_SLEEP
         bool "Always use simulated sleep"
         default n

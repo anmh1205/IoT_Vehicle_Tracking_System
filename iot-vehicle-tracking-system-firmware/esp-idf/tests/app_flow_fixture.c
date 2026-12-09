@@ -10,6 +10,7 @@
 #include <stdarg.h>
 #include <setjmp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "app/app.h"
 #include "app_internal.h"
@@ -713,16 +714,44 @@ static void raw_flow(unsigned tick)
             ack(false);
             return;
         }
+        if (strcmp(s_case_name, "raw_publisher_busy") == 0)
+        {
+            /* The capture waits in RAM for the slot held by status instead of going to storage. */
+            expect_message(2, MODEM_TOPIC_STATUS, "\"status\"");
+            assert(s_queue_pushes == 0u && app_messages_has_pending_live());
+            return;
+        }
+        if (strcmp(s_case_name, "raw_live_before_queue") == 0)
+        {
+            /* An offline backlog does not divert the live capture into storage. */
+            assert(s_queue_pushes == 0u);
+            return;
+        }
         assert(s_queue_pushes == 1u);
         assert(s_last_queued.boot_id == BOOT_ID && s_last_queued.vehicle_mv == 14000u);
         if (strcmp(s_case_name, "raw_broker_down") == 0)
         {
             assert(s_message_count == 0u);
         }
-        if (strcmp(s_case_name, "raw_publisher_busy") == 0)
+        finish();
+    }
+    if (tick == 5u && strcmp(s_case_name, "raw_publisher_busy") == 0)
+    {
+        /* Once status completes, the waiting capture goes out live and never touches storage. */
+        expect_message(3, MODEM_TOPIC_RAWDATA, "\"metadata\"");
+        assert(s_queue_pushes == 0u && !app_messages_has_pending_live());
+        finish();
+    }
+    if (tick == 5u && strcmp(s_case_name, "raw_live_before_queue") == 0)
+    {
+        /* The live capture went out on the live topic while the backlog record still waits for replay. */
+        bool live_sent = false;
+        for (size_t i = 0; i < s_message_count; i++)
         {
-            expect_message(2, MODEM_TOPIC_STATUS, "\"status\"");
+            live_sent = live_sent || (s_messages[i].topic == MODEM_TOPIC_RAWDATA &&
+                                      strstr(s_messages[i].payload, "\"metadata\"") != NULL);
         }
+        assert(live_sent && s_queue_pushes == 0u && !app_messages_has_pending_live());
         finish();
     }
     if (tick == 5u)
@@ -867,45 +896,153 @@ static void replay_batch_drains(void)
     assert(app_messages_encode_replay_record(&s_offline_fifo[count], object, sizeof object, &bytes) == IVTS_OK);
     assert(strlen(s_messages[0].payload) + 1u + bytes > MODEM_REPLAY_PAYLOAD_MAX);
 
+    /* A capture during a replay batch waits in RAM for the slot instead of joining the backlog. */
     s_now_ms += 500u;
     app_messages_publish_live_record();
-    assert(s_offline_count == 25u && s_message_count == 1u && s_queue_pops == 0u);
+    uint32_t live_seq = app_msg_seq_current();
+    assert(s_offline_count == 24u && s_queue_pushes == 24u && s_message_count == 1u);
+    assert(app_messages_has_pending_live());
     ack_and_dispatch(false);
+    /* Replay had the last slot, so live goes next even though the failed batch is still pending. */
+    app_messages_service_raw(true);
+    expect_next_raw(MODEM_TOPIC_RAWDATA, live_seq);
+    assert(!app_messages_has_pending_live() && s_queue_pops == 0u);
+    ack_and_dispatch(true);
     publish_until_busy();
-    assert(strcmp(s_messages[1].payload, s_messages[0].payload) == 0 && s_queue_pops == 0u);
+    assert(strcmp(s_messages[2].payload, s_messages[0].payload) == 0 && s_queue_pops == 0u);
 
     s_reject_pop = true;
     ack_and_dispatch(true);
     app_replay_tick();
-    assert(s_message_count == 2u && s_queue_pops == 0u);
+    assert(s_message_count == 3u && s_queue_pops == 0u);
     s_reject_pop = false;
     app_replay_tick();
-    assert(s_queue_pops == count && s_offline_count == 25u - count);
+    assert(s_queue_pops == count && s_offline_count == 24u - count);
     publish_until_busy();
     expect_next_raw(MODEM_TOPIC_RAWDATA_BATCH, s_offline_fifo[0].seq);
     ack_and_dispatch(true);
-    assert(s_offline_count == 0u);
+    assert(s_offline_count == 0u && s_queue_pushes == 24u);
 
-    /* Leave one staged capture after a live publish, then exercise the coalescing window. */
-    app_messages_publish_live_record();
+    /* A newer capture supersedes the pending one while live is in flight; only the older becomes history. */
     s_now_ms += 500u;
     app_messages_publish_live_record();
+    uint32_t seq_a = app_msg_seq_current();
+    expect_next_raw(MODEM_TOPIC_RAWDATA, seq_a);
+    s_now_ms += 500u;
+    app_messages_publish_live_record();
+    uint32_t seq_b = app_msg_seq_current();
+    s_now_ms += 500u;
+    app_messages_publish_live_record();
+    uint32_t seq_c = app_msg_seq_current();
+    assert(s_offline_count == 1u && s_offline_fifo[0].seq == seq_b && app_messages_has_pending_live());
     ack_and_dispatch(true);
-    app_replay_tick(); /* Peek the staged head. */
-    app_replay_tick(); /* Pop the acknowledged staged copy. */
-    assert(s_offline_count == 1u);
-    unsigned peek_requests = s_peek_requests;
+    /* Replay of a single record holds for its coalescing window, which must not delay live. */
     size_t published = s_message_count;
-    app_replay_tick();
-    assert(s_peek_requests == peek_requests && s_message_count == published);
-    s_now_ms += 500u;
-    app_messages_publish_live_record();
-    publish_until_busy();
-    assert(s_offline_count == 2u && s_message_count == published + 1u);
+    app_messages_service_raw(true);
+    assert(s_message_count == published + 1u);
+    expect_next_raw(MODEM_TOPIC_RAWDATA, seq_c);
     ack_and_dispatch(true);
-    assert(s_offline_count == 0u);
-    app_messages_publish_live_record();
-    expect_next_raw(MODEM_TOPIC_RAWDATA, app_msg_seq_current());
+    publish_until_busy();
+    expect_next_raw(MODEM_TOPIC_RAWDATA_BATCH, seq_b);
+    ack_and_dispatch(true);
+    assert(s_offline_count == 0u && !app_messages_has_pending_live());
+}
+
+/** @brief Count RAW records carried by one publication, recording each sequence once. */
+static void tally_raw(const fixture_message_t *message, bool *seen, uint32_t first_seq, size_t span, size_t *live,
+                      size_t *batches)
+{
+    if (message->topic == MODEM_TOPIC_RAWDATA)
+    {
+        (*live)++;
+    }
+    else if (message->topic == MODEM_TOPIC_RAWDATA_BATCH)
+    {
+        (*batches)++;
+    }
+    else
+    {
+        return;
+    }
+    size_t records = 0;
+    for (const char *at = strstr(message->payload, "\"seq_no\":"); at != NULL; at = strstr(at + 1, "\"seq_no\":"))
+    {
+        unsigned long seq = strtoul(at + strlen("\"seq_no\":"), NULL, 10);
+        assert(seq >= first_seq && seq - first_seq < span);
+        assert(!seen[seq - first_seq]);
+        seen[seq - first_seq] = true;
+        records++;
+    }
+    assert(message->topic == MODEM_TOPIC_RAWDATA ? records == 1u : records >= 1u);
+}
+
+/** @brief Keep live RAW current while a reconnect backlog drains in multi-record batches without loss. */
+static void live_first_during_backlog(void)
+{
+    enum
+    {
+        OFFLINE = 24u,
+        DRIVING = 40u
+    };
+    s_use_offline_fifo = true;
+    s_session.active = (ivts_session_id_t){.boot_id = BOOT_ID, .local_key = 10u};
+    app_start();
+    assert(app_link_update(IVTS_LINK_BROKER_UP));
+    app_outbox_tick(false);
+    ack_and_dispatch(true);
+    s_message_count = 0;
+    app_telemetry_set_axes(&(ivts_axes_t){.ign = IVTS_IGN_ON});
+
+    assert(app_link_update(IVTS_LINK_DOWN));
+    for (unsigned i = 0; i < OFFLINE; i++)
+    {
+        s_now_ms += 500u;
+        app_messages_publish_live_record();
+    }
+    uint32_t first_seq = app_msg_seq_current() - (OFFLINE - 1u);
+    assert(s_offline_count == OFFLINE && app_link_update(IVTS_LINK_BROKER_UP));
+
+    bool seen[OFFLINE + DRIVING] = {false};
+    size_t live = 0, batches = 0, waiting_ticks = 0, worst_wait_ticks = 0;
+    for (unsigned i = 0; i < DRIVING * 5u; i++)
+    {
+        /* App ticks every 100 ms and captures at 2 Hz while the modem completes one publish per tick. */
+        if (i % 5u == 0u)
+        {
+            app_messages_publish_live_record();
+        }
+        app_messages_service_raw(s_offline_count != 0u);
+        waiting_ticks = app_messages_has_pending_live() ? waiting_ticks + 1u : 0u;
+        worst_wait_ticks = waiting_ticks > worst_wait_ticks ? waiting_ticks : worst_wait_ticks;
+        if (s_publish_busy)
+        {
+            tally_raw(&s_messages[s_message_count - 1u], seen, first_seq, OFFLINE + DRIVING, &live, &batches);
+            ack_and_dispatch(true);
+            s_message_count = 0;
+        }
+        s_now_ms += APP_TICK_MS;
+    }
+    for (unsigned i = 0; (s_offline_count != 0u || app_messages_has_pending_live()) && i < 64u; i++)
+    {
+        app_messages_service_raw(s_offline_count != 0u);
+        if (s_publish_busy)
+        {
+            tally_raw(&s_messages[s_message_count - 1u], seen, first_seq, OFFLINE + DRIVING, &live, &batches);
+            ack_and_dispatch(true);
+            s_message_count = 0;
+        }
+        s_now_ms += APP_TICK_MS;
+    }
+
+    assert(s_offline_count == 0u && !app_messages_has_pending_live());
+    for (size_t i = 0; i < OFFLINE + DRIVING; i++)
+    {
+        assert(seen[i]);
+    }
+    /* The backlog needs a few multi-record batches, not one publish per record. */
+    assert(batches > 0u && batches <= OFFLINE / 2u);
+    /* Every capture was sent live, waiting at most one replay batch for the slot. */
+    assert(live == DRIVING && worst_wait_ticks <= 1u);
 }
 
 /** @brief Check the trailing capture count across expiry, long gaps and uptime low-word wrap. */
@@ -1934,7 +2071,7 @@ static void seed_scenario(const char *name)
         {
             s_link = IVTS_LINK_DOWN;
         }
-        if (strcmp(name, "raw_queue_before_live") == 0)
+        if (strcmp(name, "raw_live_before_queue") == 0)
         {
             seed_offline_head();
         }
@@ -2047,6 +2184,11 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "replay_batch_drains") == 0)
     {
         replay_batch_drains();
+        return 0;
+    }
+    if (strcmp(s_case_name, "live_first_during_backlog") == 0)
+    {
+        live_first_during_backlog();
         return 0;
     }
     if (strcmp(s_case_name, "usb_sleep_late_connection") == 0)
