@@ -106,6 +106,7 @@ bool app_device_tracking_enabled(void) { return true; }
 void app_device_set_tracking_enabled(bool enabled) { (void)enabled; }
 void app_messages_publish_motion_alarm(const ivts_motion_alarm_t *alarm) { (void)alarm; }
 void app_messages_publish_fw_report(void) {}
+void app_messages_park_pending_live(void) {}
 bool app_messages_publish_status(bool heartbeat)
 {
     (void)heartbeat;
