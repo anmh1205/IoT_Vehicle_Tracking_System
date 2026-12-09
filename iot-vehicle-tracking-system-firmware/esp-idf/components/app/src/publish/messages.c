@@ -5,6 +5,10 @@
  * The app task owns the encoding buffer and live RAW fallback record. New messages take IDs
  * from current app context. Durable boundaries, alarms and replay retain their original IDs.
  * Core payload builders own encoding. The publisher correlates ACKs and storage owns SD writes.
+ *
+ * Live RAW goes first: while the broker is up, the newest capture waits in a one-record lane for the
+ * publish slot, and only a capture it supersedes, or one the broker could not take, goes to SD. Offline
+ * replay drains SD in batches and alternates the slot with live, so a backlog never holds live back.
  */
 #include "publish/publish.h"
 #include "app_internal.h"
@@ -30,9 +34,13 @@ static ivts_record_t s_live_record; /**< Latest live capture retained to reconci
 static enum {
     LIVE_NONE, /**< No live record needs reconciliation. */
     LIVE_IN_FLIGHT, /**< Live send awaits its result without a queue copy. */
-    LIVE_STAGED, /**< The in-flight record also has an accepted storage request. */
-    LIVE_STAGED_ACKED /**< PUBACK permits skipping the matching staged record. */
+    LIVE_STAGED /**< The in-flight record also has an accepted storage request. */
 } s_live_state; /**< App-task reconciliation phase for the retained live capture. */
+static ivts_record_t s_pending_live; /**< Newest capture waiting for the publish slot while the broker is up. */
+static bool s_has_pending_live; /**< The pending live lane holds a capture. */
+static bool s_live_took_last_slot; /**< The last RAW submission was live, so a waiting backlog gets the next slot. */
+static ivts_record_t s_acked_staged; /**< Identity of a staged queue copy whose live publish was acknowledged. */
+static bool s_has_acked_staged; /**< Replay may drop the staged copy matching the acknowledged identity. */
 /* Raw uptime low words are sufficient within the window. The full timestamp detects long gaps. */
 static uint32_t s_raw_capture_at_ms[RAW_RATE_CAPACITY]; /**< Ring of scheduled capture uptimes truncated to 32 bits. */
 static uint64_t
@@ -103,40 +111,116 @@ static void app_messages_report_queue_failure(const ivts_record_t *r, ivts_err_t
     }
 }
 
+/**
+ * @brief Hand a capture to storage, staging any outstanding live record ahead of it.
+ *
+ * Staging keeps FIFO order across a pending session boundary or a link loss, where replay must deliver
+ * older records before the boundary. A capture superseded in the live lane needs no staging: it is
+ * history of the same session, and replay carries its own timestamps.
+ */
+static void app_messages_queue_capture(const ivts_record_t *r, bool stage_in_flight)
+{
+    IVTS_LOGD(APP_TAG, "record live boot=%lu seq=%lu route=queue queue=%lu", (unsigned long)r->boot_id,
+              (unsigned long)r->seq, (unsigned long)storage_queue_count());
+    if (stage_in_flight && s_live_state == LIVE_IN_FLIGHT)
+    {
+        ivts_err_t error = app_messages_queue_record(&s_live_record);
+        if (error != IVTS_OK)
+        {
+            app_messages_report_queue_failure(r, error);
+            return;
+        }
+        s_live_state = LIVE_STAGED;
+    }
+    app_messages_report_queue_failure(r, app_messages_queue_record(r));
+}
+
+/** @brief Move the pending live capture to storage, preserving order against an in-flight live record. */
+static void app_messages_park_pending(bool stage_in_flight)
+{
+    if (s_has_pending_live)
+    {
+        s_has_pending_live = false;
+        app_messages_queue_capture(&s_pending_live, stage_in_flight);
+    }
+}
+
+/** @brief Submit the pending live capture when the slot is free. Returns true if it was submitted. */
+static bool app_messages_send_pending_live(void)
+{
+    if (!s_has_pending_live || app_publisher_is_busy())
+    {
+        return false;
+    }
+    size_t len = 0;
+    ivts_msg_meta_t m = {.device_id = app_device_config()->device_id, .auth_token = app_device_config()->auth_token};
+    ivts_err_t error = ivts_payload_rawdata(&m, &s_pending_live, app_telemetry_view(), s_buf, sizeof s_buf, &len);
+    if (error != IVTS_OK || !app_publisher_send(APP_MSG_RAW_LIVE, MODEM_TOPIC_RAWDATA, s_buf, len))
+    {
+        /* The broker refused or the record does not encode: storage keeps it for replay. */
+        app_messages_park_pending(true);
+        return false;
+    }
+    s_live_record = s_pending_live;
+    s_live_state = LIVE_IN_FLIGHT;
+    s_has_pending_live = false;
+    s_live_took_last_slot = true;
+    IVTS_LOGD(APP_TAG, "record live boot=%lu seq=%lu route=publish", (unsigned long)s_live_record.boot_id,
+              (unsigned long)s_live_record.seq);
+    return true;
+}
+
 void app_messages_publish_live_record(void)
 {
-    size_t len = 0;
     ivts_record_t r;
     app_messages_count_raw_capture(app_now());
     app_record_capture(&r);
-    ivts_msg_meta_t m = {.device_id = app_device_config()->device_id, .auth_token = app_device_config()->auth_token};
-    ivts_err_t error = ivts_payload_rawdata(&m, &r, app_telemetry_view(), s_buf, sizeof s_buf, &len);
-    if (!app_session_has_unsent_boundary() && !storage_queue_has_unflushed_push() && storage_queue_count() == 0u &&
-        error == IVTS_OK && app_publisher_send(APP_MSG_RAW_LIVE, MODEM_TOPIC_RAWDATA, s_buf, len))
+    if (!app_link_is_broker_up() || app_session_has_unsent_boundary())
     {
-        s_live_record = r;
-        s_live_state = LIVE_IN_FLIGHT;
-        IVTS_LOGD(APP_TAG, "record live boot=%lu seq=%lu route=publish", (unsigned long)r.boot_id,
-                  (unsigned long)r.seq);
+        /* Records must reach the cloud in order around a boundary or after an outage. */
+        app_messages_park_pending(true);
+        app_messages_queue_capture(&r, true);
+        return;
     }
-    else
+    /* Only the newest capture is live. The one it supersedes becomes history for batched replay. */
+    app_messages_park_pending(false);
+    s_pending_live = r;
+    s_has_pending_live = true;
+    /* Live goes first unless it took the previous slot while a backlog was waiting. */
+    if (!(storage_queue_count() != 0u && s_live_took_last_slot))
     {
-        IVTS_LOGD(APP_TAG, "record live boot=%lu seq=%lu route=queue queue=%lu", (unsigned long)r.boot_id,
-                  (unsigned long)r.seq, (unsigned long)storage_queue_count());
-        /* Stage the outstanding live record before giving storage any younger capture. */
-        if (s_live_state == LIVE_IN_FLIGHT)
-        {
-            error = app_messages_queue_record(&s_live_record);
-            if (error != IVTS_OK)
-            {
-                app_messages_report_queue_failure(&r, error);
-                return;
-            }
-            s_live_state = LIVE_STAGED;
-        }
-        app_messages_report_queue_failure(&r, app_messages_queue_record(&r));
+        (void)app_messages_send_pending_live();
     }
 }
+
+void app_messages_service_raw(bool replay_ready)
+{
+    if (!app_link_is_broker_up() || app_session_has_unsent_boundary())
+    {
+        app_messages_park_pending(true);
+        return;
+    }
+    bool backlog = replay_ready && storage_queue_count() != 0u;
+    if (!(backlog && s_live_took_last_slot) && app_messages_send_pending_live())
+    {
+        return;
+    }
+    if (replay_ready && !app_publisher_is_busy())
+    {
+        app_replay_tick();
+        if (app_publisher_is_busy())
+        {
+            s_live_took_last_slot = false;
+            return;
+        }
+    }
+    /* Replay is holding for a fuller batch or has nothing ready: do not keep live waiting. */
+    (void)app_messages_send_pending_live();
+}
+
+bool app_messages_has_pending_live(void) { return s_has_pending_live; }
+
+void app_messages_park_pending_live(void) { app_messages_park_pending(true); }
 
 bool app_messages_publish_status(bool heartbeat)
 {
@@ -282,7 +366,13 @@ void app_messages_on_live_ack(bool ok)
 {
     if (s_live_state == LIVE_STAGED)
     {
-        s_live_state = ok ? LIVE_STAGED_ACKED : LIVE_NONE;
+        /* Remember the identity apart from the live slot, which a newer live send may reuse. */
+        if (ok)
+        {
+            s_acked_staged = s_live_record;
+            s_has_acked_staged = true;
+        }
+        s_live_state = LIVE_NONE;
         return;
     }
     if (!ok)
@@ -294,6 +384,5 @@ void app_messages_on_live_ack(bool ok)
 
 bool app_messages_is_acked_live_record(const ivts_record_t *record)
 {
-    return s_live_state == LIVE_STAGED_ACKED && record->boot_id == s_live_record.boot_id &&
-           record->seq == s_live_record.seq;
+    return s_has_acked_staged && record->boot_id == s_acked_staged.boot_id && record->seq == s_acked_staged.seq;
 }

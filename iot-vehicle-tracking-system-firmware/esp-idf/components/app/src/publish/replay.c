@@ -9,6 +9,7 @@
 #include "app_internal.h"
 #include "device/device.h"
 #include "platform/log.h"
+#include "sdkconfig.h"
 #include "session/session_tracker.h"
 #include "storage/storage.h"
 #include <string.h>
@@ -22,6 +23,7 @@ static size_t s_replay_count, s_replay_bytes; /**< Number of submitted records, 
 static uint32_t s_pop_token; /**< Acknowledged prefix token whose pop request may still need enqueueing. */
 static size_t s_pop_count; /**< Number of acknowledged records awaiting a storage pop request. */
 static bool s_awaiting_peek; /**< A storage peek notification or retry deadline is pending. */
+static uint64_t s_batch_hold_since_ms; /**< Uptime when a short backlog began waiting for a fuller batch, 0 if not. */
 static uint64_t s_peek_requested_at_ms,
     s_single_peek_at_ms; /**< Peek request uptime, followed by the start of a lone-record batching wait. */
 
@@ -81,8 +83,25 @@ app_replay_result_t app_replay_until(const ivts_session_boundary_t *boundary)
     {
         s_pop_count = 0u;
         s_single_peek_at_ms = 0u;
+        s_batch_hold_since_ms = 0u;
         return writing ? REPLAY_BUSY : REPLAY_EMPTY;
     }
+#if CONFIG_IVTS_REPLAY_BATCH_MIN > 1 && CONFIG_IVTS_REPLAY_BATCH_MAX_WAIT_MS > 0
+    /* Ordinary replay waits for a fuller batch rather than sending a few records per publish. Live RAW
+     * keeps flowing meanwhile. A boundary flush never waits. */
+    if (boundary == NULL && pending < CONFIG_IVTS_REPLAY_BATCH_MIN)
+    {
+        uint64_t now_ms = app_now();
+        if (s_batch_hold_since_ms == 0u)
+        {
+            s_batch_hold_since_ms = now_ms != 0u ? now_ms : 1u;
+        }
+        if (now_ms - s_batch_hold_since_ms < CONFIG_IVTS_REPLAY_BATCH_MAX_WAIT_MS)
+        {
+            return REPLAY_BUSY;
+        }
+    }
+#endif
 
     uint8_t frame[IVTS_RECORD_MAX_SIZE];
     size_t frame_len;
@@ -173,6 +192,7 @@ app_replay_result_t app_replay_until(const ivts_session_boundary_t *boundary)
         s_replay_token = token;
         s_replay_count = count;
         s_replay_bytes = bytes;
+        s_batch_hold_since_ms = 0u;
     }
     else
     {

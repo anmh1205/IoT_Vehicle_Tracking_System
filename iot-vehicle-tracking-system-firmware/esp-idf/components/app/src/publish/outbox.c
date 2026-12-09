@@ -84,6 +84,8 @@ static bool retry_fw_report_during_update(void)
 /** @brief Protect boundary order by replaying older RAW records before attempting the boundary. */
 static void publish_boundary(const ivts_session_boundary_t *boundary)
 {
+    /* A live capture still waiting in RAM predates the boundary, so it must reach storage first. */
+    app_messages_park_pending_live();
     if (app_replay_until(boundary) == REPLAY_BUSY || app_now() < s_boundary_retry_at_ms)
     {
         return;

@@ -58,8 +58,9 @@ void app_sleep_enter(const ivts_fsm_out_t *out, ivts_fsm_t *fsm, ivts_axes_t *ax
 }
 void app_outbox_tick(bool heartbeat) { (void)heartbeat; }
 bool app_device_tracking_enabled(void) { return true; }
-void app_replay_tick(void) {}
 void app_messages_publish_live_record(void) {}
+void app_messages_service_raw(bool replay_ready) { (void)replay_ready; }
+void app_messages_park_pending_live(void) {}
 
 int main(void)
 {

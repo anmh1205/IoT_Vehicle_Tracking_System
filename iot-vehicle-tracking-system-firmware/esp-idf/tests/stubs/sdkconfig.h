@@ -27,6 +27,12 @@
 #define CONFIG_IVTS_MODEM_RETAIN_MAX_SLEEP_S 300 /**< Test-only application setting used by host fixtures. */
 #define CONFIG_IVTS_CONFIRMED_V2_TRACKING_DEVICE_ID "" /**< Test-only application setting used by host fixtures. */
 #define CONFIG_IVTS_OBD_POLL_MS 1000 /**< Test-only application setting used by host fixtures. */
+#ifndef CONFIG_IVTS_REPLAY_BATCH_MIN
+#define CONFIG_IVTS_REPLAY_BATCH_MIN 1 /**< Test-only application setting used by host fixtures. */
+#endif
+#ifndef CONFIG_IVTS_REPLAY_BATCH_MAX_WAIT_MS
+#define CONFIG_IVTS_REPLAY_BATCH_MAX_WAIT_MS 0 /**< Test-only application setting used by host fixtures. */
+#endif
 
 #ifndef CONFIG_IVTS_FAKE_SLEEP_ON_USB
 #define CONFIG_IVTS_FAKE_SLEEP_ON_USB 1 /**< Test-only application setting used by host fixtures. */

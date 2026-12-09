@@ -277,7 +277,8 @@ static ivts_fsm_in_t collect_fsm_input(uint64_t now)
         .wake = s_fsm.wake,
         .link_up = linked,
         .link_expected = app_device_is_provisioned(),
-        .publish_idle = !app_publisher_is_busy() && !storage_queue_has_unflushed_push(),
+        .publish_idle =
+            !app_publisher_is_busy() && !storage_queue_has_unflushed_push() && !app_messages_has_pending_live(),
         .control_pending = app_outbox_has_unsent_control() || app_cmd_pending(),
         .offline_record_count = storage_queue_count(),
         .ota_active = app_fw_update_in_progress() || app_cmd_blocks_sleep(),

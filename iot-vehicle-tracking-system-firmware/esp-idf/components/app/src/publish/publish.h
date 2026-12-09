@@ -96,13 +96,35 @@ void app_publisher_poll(void);
 /**
  * @brief Capture and route a live RAW record.
  *
- * Consume the IMU peak at capture. Submit directly only with an idle publisher and no pending boundary
- * or offline backlog. On overlap, queue the outstanding live record ahead of the newer capture.
+ * Consume the IMU peak at capture. With the broker up and no pending boundary, the capture becomes the
+ * pending live record and any capture it supersedes goes to storage. Otherwise it goes to storage behind
+ * the outstanding live record. app_messages_service_raw() submits the pending record.
  *
  * @note Context: App task. Blocking: up to two RTC reads, each with a 100 ms I2C lock timeout and a 50 ms
- * transfer timeout, plus storage or modem mutex waits.
+ * transfer timeout, plus storage mutex waits.
  */
 void app_messages_publish_live_record(void);
+/**
+ * @brief Share the RAW publish slot between the pending live record and batched offline replay.
+ *
+ * Live goes first. When the previous RAW slot went to live and a backlog is ready, replay gets the next
+ * slot, so live waits at most one replay batch. If replay holds for a fuller batch, live still goes.
+ *
+ * @param replay_ready True when the FSM requests replay of the offline backlog.
+ * @note Context: App task. Blocking: storage and modem mutex waits.
+ */
+void app_messages_service_raw(bool replay_ready);
+/**
+ * @brief Report whether a live capture still waits for the publish slot.
+ * @return True if a capture is held in RAM and not yet submitted or stored.
+ * @note Context: App task. Non-blocking.
+ */
+bool app_messages_has_pending_live(void);
+/**
+ * @brief Move a pending live capture to storage, for example before sleep.
+ * @note Context: App task. Blocking: storage mutex wait.
+ */
+void app_messages_park_pending_live(void);
 /**
  * @brief Return new scheduled RAW captures in the trailing 60 seconds.
  *
@@ -206,8 +228,8 @@ bool app_messages_publish_location(void);
 /**
  * @brief Resolve the outstanding live record after a modem publish result.
  *
- * Queue an unstaged record on failure. A staged copy stays in FIFO order and is eligible for removal
- * on success or for replay on failure.
+ * Queue an unstaged record on failure. A staged copy stays in storage; on success its identity is kept
+ * so replay can drop it without sending it again, and on failure replay delivers it.
  *
  * @param ok True for a successful modem publish result, false for failure.
  *
